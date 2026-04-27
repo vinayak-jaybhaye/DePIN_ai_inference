@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+*.env.local
+deployed-addresses.json
+contracts/artifacts/
+contracts/cache/
+contracts/typechain-types/
+__pycache__/
+*.pyc
+.vite/
