@@ -21,13 +21,14 @@ describe("EscrowManager", function () {
   async function signPaymentProof(
     signer: SignerWithAddress,
     workerAddr: string,
+    relayAddr: string,
     amount: bigint,
     sessionId: string,
     chainId: bigint
   ): Promise<string> {
     const hash = ethers.solidityPackedKeccak256(
-      ["address", "uint256", "bytes32", "uint256"],
-      [workerAddr, amount, sessionId, chainId]
+      ["address", "address", "uint256", "bytes32", "uint256"],
+      [workerAddr, relayAddr, amount, sessionId, chainId]
     );
     return signer.signMessage(ethers.getBytes(hash));
   }
@@ -95,6 +96,7 @@ describe("EscrowManager", function () {
       const sig = await signPaymentProof(
         user,
         worker.address,
+        relay.address,
         settleAmount,
         sessionId,
         chainId
@@ -130,6 +132,7 @@ describe("EscrowManager", function () {
       const badSig = await signPaymentProof(
         relay,
         worker.address,
+        relay.address,
         settleAmount,
         sessionId,
         chainId
@@ -148,6 +151,7 @@ describe("EscrowManager", function () {
       const sig = await signPaymentProof(
         user,
         worker.address,
+        relay.address,
         settleAmount,
         sessionId,
         chainId
@@ -170,6 +174,7 @@ describe("EscrowManager", function () {
       const sig = await signPaymentProof(
         user,
         worker.address,
+        relay.address,
         settleAmount,
         sessionId,
         chainId
@@ -181,6 +186,25 @@ describe("EscrowManager", function () {
           .settle(user.address, worker.address, relay.address, settleAmount, sessionId, sig)
       ).to.be.revertedWith("Not authorized to settle");
     });
+
+    it("reverts if relay address does not match signed proof", async function () {
+      const sessionId = randomSessionId();
+      const chainId = (await ethers.provider.getNetwork()).chainId;
+      const sig = await signPaymentProof(
+        user,
+        worker.address,
+        relay.address,
+        settleAmount,
+        sessionId,
+        chainId
+      );
+
+      await expect(
+        escrow
+          .connect(worker)
+          .settle(user.address, worker.address, user.address, settleAmount, sessionId, sig)
+      ).to.be.revertedWith("Invalid signature");
+    });
   });
 
   describe("verifyPaymentProof()", function () {
@@ -191,6 +215,7 @@ describe("EscrowManager", function () {
       const sig = await signPaymentProof(
         user,
         worker.address,
+        relay.address,
         amount,
         sessionId,
         chainId
@@ -200,6 +225,7 @@ describe("EscrowManager", function () {
         await escrow.verifyPaymentProof(
           user.address,
           worker.address,
+          relay.address,
           amount,
           sessionId,
           sig

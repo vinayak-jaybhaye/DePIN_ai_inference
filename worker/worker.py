@@ -39,14 +39,14 @@ from web3 import Web3
 
 load_dotenv()
 
-# ── Configuration ─────────────────────────────────────────────────────
-RPC_URL = os.getenv("RPC_URL", "http://127.0.0.1:8545")
+# Configuration
+RPC_URL = os.getenv("RPC_URL", "https://rpc-amoy.polygon.technology")
 RELAY_URL = os.getenv("RELAY_URL", "ws://localhost:8001")
 MODEL_NAME = os.getenv("MODEL_NAME", "qwen2.5:3b")
 PRICE_PER_TOKEN_GWEI = int(os.getenv("PRICE_PER_TOKEN_GWEI", "10"))
 PRICE_PER_TOKEN_WEI = PRICE_PER_TOKEN_GWEI * 10**9
 MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_SESSIONS", "2"))
-CHAIN_ID = int(os.getenv("CHAIN_ID", "31337"))
+CHAIN_ID = int(os.getenv("CHAIN_ID", "80002"))
 ESCROW_CONTRACT = os.getenv("ESCROW_CONTRACT", "")
 REGISTRY_CONTRACT = os.getenv("REGISTRY_CONTRACT", "")
 WORKER_PORT = int(os.getenv("WORKER_PORT", "8002"))
@@ -61,9 +61,9 @@ def _ts() -> str:
     return datetime.now(timezone.utc).strftime("%H:%M:%S")
 
 
-# ── Key Management ────────────────────────────────────────────────────
+# Key Management
 def load_or_generate_key() -> tuple[str, str]:
-    """Load eth private key from env or generate one."""
+    """Load EVM private key from env or generate one."""
     pk = os.getenv("WORKER_PRIVATE_KEY", "")
     if not pk:
         acct = Account.create()
@@ -111,7 +111,31 @@ def decrypt_message(encrypted_str: str) -> str:
     return plaintext.decode("utf-8")
 
 
-# ── Web3 Setup ────────────────────────────────────────────────────────
+def encrypt_message_for_user(plaintext: str, user_pubkey_hex: str) -> str:
+    """Encrypt worker response chunk for a user session key.
+
+    Output format: worker_pubkey_hex:iv_hex:ciphertext_hex
+    """
+    user_pub_raw = bytes.fromhex(user_pubkey_hex)
+    if len(user_pub_raw) != 32:
+        raise ValueError("Invalid user public key length")
+
+    user_pub = X25519PublicKey.from_public_bytes(user_pub_raw)
+    shared_secret = x25519_private.exchange(user_pub)
+    derived_key = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"depin-v1",
+        info=b"",
+    ).derive(shared_secret)
+
+    iv = os.urandom(12)
+    aesgcm = AESGCM(derived_key)
+    ciphertext = aesgcm.encrypt(iv, plaintext.encode("utf-8"), None)
+    return f"{x25519_public_hex}:{iv.hex()}:{ciphertext.hex()}"
+
+
+# Web3 Setup
 w3 = Web3(Web3.HTTPProvider(RPC_URL))
 
 # ABI fragments for verification
@@ -153,6 +177,7 @@ _worker_private_key = ""
 def verify_payment_signature(
     user_address: str,
     worker_address: str,
+    relay_address: str,
     amount_wei: int,
     session_id: str,
     signature: str,
@@ -160,9 +185,10 @@ def verify_payment_signature(
     """Verify EIP-191 payment proof signature."""
     try:
         message_hash = Web3.solidity_keccak(
-            ["address", "uint256", "bytes32", "uint256"],
+            ["address", "address", "uint256", "bytes32", "uint256"],
             [
                 Web3.to_checksum_address(worker_address),
+                Web3.to_checksum_address(relay_address),
                 amount_wei,
                 bytes.fromhex(session_id.replace("0x", "")),
                 CHAIN_ID,
@@ -281,7 +307,7 @@ def settle_session_onchain(
     return receipt.transactionHash.hex()
 
 
-# ── Ollama Client ─────────────────────────────────────────────────────
+# Ollama Client
 async def check_ollama() -> bool:
     """Check if Ollama is running and has models."""
     try:
@@ -322,7 +348,7 @@ async def run_inference(prompt: str):
                     continue
 
 
-# ── Worker State ──────────────────────────────────────────────────────
+# Worker State
 active_sessions: int = 0
 total_earned_wei: int = 0
 payment_proofs: dict[str, dict] = {}  # session_id -> latest proof
@@ -365,7 +391,7 @@ def record_session_event(
     last_event = f"{state}:{sid[:10]}"
 
 
-# ── Relay Connection ──────────────────────────────────────────────────
+# Relay Connection
 async def handle_inference_request(ws, msg: dict, worker_address: str):
     """Process an inference request from a client via relay."""
     global active_sessions, total_earned_wei
@@ -375,8 +401,10 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
     session_id = normalize_session_id(msg.get("session_id", ""))
     payment_proof = msg.get("payment_proof", {})
     encrypted_prompt = msg.get("encrypted_prompt", "")
+    user_pubkey = msg.get("user_pubkey", "")
     sid_short = session_id[:8]
     user_address = payment_proof.get("user_address", "")
+    relay_address = payment_proof.get("relay_address", RELAY_FEE_ADDRESS)
     amount_wei = parse_amount_wei(payment_proof.get("amount_wei", 0))
     proof_sid = normalize_session_id(payment_proof.get("session_id", session_id))
     signature = payment_proof.get("signature", "")
@@ -413,6 +441,83 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             "type": "error",
             "code": "missing_proof_fields",
             "message": "Payment proof missing required fields",
+            "session_id": session_id,
+        }))
+        return
+
+    try:
+        relay_address = Web3.to_checksum_address(relay_address)
+    except Exception:
+        total_rejected_sessions += 1
+        record_session_event(
+            session_id=session_id,
+            state="rejected",
+            user_address=user_address,
+            amount_wei=amount_wei,
+            error_code="invalid_relay_address",
+            note=f"Invalid relay address in proof: {relay_address}",
+        )
+        await ws.send(json.dumps({
+            "type": "error",
+            "code": "invalid_relay_address",
+            "message": "Payment proof relay address invalid",
+            "session_id": session_id,
+        }))
+        return
+
+    if relay_address.lower() != RELAY_FEE_ADDRESS.lower():
+        total_rejected_sessions += 1
+        record_session_event(
+            session_id=session_id,
+            state="rejected",
+            user_address=user_address,
+            amount_wei=amount_wei,
+            error_code="relay_mismatch",
+            note=f"Proof relay {relay_address} does not match configured relay {RELAY_FEE_ADDRESS}",
+        )
+        await ws.send(json.dumps({
+            "type": "error",
+            "code": "relay_mismatch",
+            "message": "Payment proof relay address mismatch",
+            "session_id": session_id,
+        }))
+        return
+
+    if not isinstance(user_pubkey, str) or not user_pubkey:
+        total_rejected_sessions += 1
+        record_session_event(
+            session_id=session_id,
+            state="rejected",
+            user_address=user_address,
+            amount_wei=amount_wei,
+            error_code="missing_user_pubkey",
+            note="Missing user session public key",
+        )
+        await ws.send(json.dumps({
+            "type": "error",
+            "code": "missing_user_pubkey",
+            "message": "Missing user session public key",
+            "session_id": session_id,
+        }))
+        return
+    try:
+        user_pub_bytes = bytes.fromhex(user_pubkey)
+        if len(user_pub_bytes) != 32:
+            raise ValueError("Invalid public key length")
+    except ValueError:
+        total_rejected_sessions += 1
+        record_session_event(
+            session_id=session_id,
+            state="rejected",
+            user_address=user_address,
+            amount_wei=amount_wei,
+            error_code="invalid_user_pubkey",
+            note="User session public key is not valid hex",
+        )
+        await ws.send(json.dumps({
+            "type": "error",
+            "code": "invalid_user_pubkey",
+            "message": "User session public key invalid",
             "session_id": session_id,
         }))
         return
@@ -501,6 +606,7 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
     sig_ok = verify_payment_signature(
         payment_proof.get("user_address", ""),
         worker_address,
+        RELAY_FEE_ADDRESS,
         int(payment_proof.get("amount_wei", 0)),
         session_id,
         payment_proof.get("signature", ""),
@@ -566,6 +672,7 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
     payment_proofs[session_id] = {
         **payment_proof,
         "session_id": session_id,
+        "relay_address": RELAY_FEE_ADDRESS,
         "amount_wei": str(amount_wei),
     }
     session_clients[session_id] = user_address
@@ -574,9 +681,22 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
     try:
         prompt = decrypt_message(encrypted_prompt)
     except Exception as e:
-        # Fallback: try as plaintext for demo/testing
-        print(f"[WORKER] [{_ts()}] Decryption failed ({e}), trying as plaintext")
-        prompt = encrypted_prompt
+        total_rejected_sessions += 1
+        record_session_event(
+            session_id=session_id,
+            state="rejected",
+            user_address=user_address,
+            amount_wei=amount_wei,
+            error_code="invalid_encrypted_prompt",
+            note=f"Prompt decryption failed: {e}",
+        )
+        await ws.send(json.dumps({
+            "type": "error",
+            "code": "invalid_encrypted_prompt",
+            "message": "Prompt decryption failed",
+            "session_id": session_id,
+        }))
+        return
 
     print(f"[WORKER] [{_ts()}] ▶ Session {sid_short}… prompt: \"{prompt[:50]}…\"")
     active_sessions += 1
@@ -591,9 +711,10 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
         total_tokens = 0
         async for token, count in run_inference(prompt):
             total_tokens = count
+            encrypted_token = encrypt_message_for_user(token, user_pubkey)
             await ws.send(json.dumps({
                 "type": "token",
-                "content": token,
+                "content_enc": encrypted_token,
                 "token_count": count,
                 "session_id": session_id,
             }))
@@ -779,6 +900,7 @@ async def relay_loop(worker_address: str):
                             existing = payment_proofs[sid_norm]
                             expected_user = existing.get("user_address", session_clients.get(sid_norm, ""))
                             updated_user = updated_proof.get("user_address", "")
+                            updated_relay = updated_proof.get("relay_address", RELAY_FEE_ADDRESS)
                             updated_amount = parse_amount_wei(updated_proof.get("amount_wei", 0))
 
                             if updated_amount < 0:
@@ -803,9 +925,34 @@ async def relay_loop(worker_address: str):
                                 )
                                 continue
 
+                            try:
+                                updated_relay = Web3.to_checksum_address(updated_relay)
+                            except Exception:
+                                record_session_event(
+                                    session_id=sid_norm,
+                                    state="proof_update_rejected",
+                                    user_address=updated_user,
+                                    amount_wei=updated_amount,
+                                    error_code="invalid_relay_address",
+                                    note=f"Invalid relay address in update: {updated_relay}",
+                                )
+                                continue
+
+                            if updated_relay.lower() != RELAY_FEE_ADDRESS.lower():
+                                record_session_event(
+                                    session_id=sid_norm,
+                                    state="proof_update_rejected",
+                                    user_address=updated_user,
+                                    amount_wei=updated_amount,
+                                    error_code="relay_mismatch",
+                                    note=f"Proof relay {updated_relay} does not match configured relay {RELAY_FEE_ADDRESS}",
+                                )
+                                continue
+
                             if not verify_payment_signature(
                                 updated_user,
                                 worker_address,
+                                RELAY_FEE_ADDRESS,
                                 updated_amount,
                                 sid_norm,
                                 updated_proof.get("signature", ""),
@@ -835,6 +982,7 @@ async def relay_loop(worker_address: str):
                             payment_proofs[sid_norm] = {
                                 **updated_proof,
                                 "session_id": sid_norm,
+                                "relay_address": RELAY_FEE_ADDRESS,
                                 "amount_wei": str(updated_amount),
                             }
                             record_session_event(
@@ -855,7 +1003,7 @@ async def relay_loop(worker_address: str):
     print(f"[WORKER] [{_ts()}] Max retries reached. Exiting.")
 
 
-# ── Status API ────────────────────────────────────────────────────────
+# Status API
 status_app = FastAPI(title="DePIN Worker Status")
 status_app.add_middleware(
     CORSMiddleware,
@@ -894,7 +1042,7 @@ async def worker_status():
     }
 
 
-# ── Entry ─────────────────────────────────────────────────────────────
+# Entry
 async def main():
     global _worker_address, _worker_private_key, escrow_contract
 

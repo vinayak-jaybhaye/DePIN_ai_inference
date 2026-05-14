@@ -11,6 +11,7 @@ export interface RelayClientCallbacks {
   onToken: (token: string, count: number) => void;
   onDone: (totalTokens: number) => void;
   onError: (err: string) => void;
+  decryptToken?: (encrypted: string) => string;
 }
 
 export class RelayClient {
@@ -51,17 +52,44 @@ export class RelayClient {
 
       this.ws.on("message", (raw: WebSocket.Data) => {
         try {
-          const msg = JSON.parse(raw.toString());
+          const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
           switch (msg.type) {
-            case "token":
-              this.callbacks.onToken(msg.content, msg.token_count);
+            case "token": {
+              const tokenCountRaw = msg.token_count;
+              const tokenCount =
+                typeof tokenCountRaw === "number"
+                  ? tokenCountRaw
+                  : Number(tokenCountRaw ?? 0);
+              let token = "";
+
+              if (typeof msg.content_enc === "string") {
+                if (!this.callbacks.decryptToken) {
+                  this.callbacks.onError("encrypted_token_received_without_decryptor");
+                  break;
+                }
+                token = this.callbacks.decryptToken(msg.content_enc);
+              } else if (typeof msg.content === "string") {
+                token = msg.content;
+              } else {
+                this.callbacks.onError("token_payload_missing");
+                break;
+              }
+
+              this.callbacks.onToken(token, tokenCount);
               break;
-            case "done":
-              this.callbacks.onDone(msg.total_tokens);
+            }
+            case "done": {
+              const totalTokensRaw = msg.total_tokens;
+              const totalTokens =
+                typeof totalTokensRaw === "number"
+                  ? totalTokensRaw
+                  : Number(totalTokensRaw ?? 0);
+              this.callbacks.onDone(totalTokens);
               break;
+            }
             case "error":
               this.callbacks.onError(
-                `${msg.code || "unknown"}: ${msg.message || "Unknown error"}`
+                `${String(msg.code || "unknown")}: ${String(msg.message || "Unknown error")}`
               );
               break;
             default:
@@ -104,6 +132,7 @@ export class RelayClient {
         amount_wei: paymentProof.amountWei,
         session_id: paymentProof.sessionId,
         user_address: paymentProof.userAddress,
+        relay_address: paymentProof.relayAddress,
         signature: paymentProof.signature,
       },
       user_pubkey: userPubkey,
@@ -126,6 +155,7 @@ export class RelayClient {
           amount_wei: proof.amountWei,
           session_id: proof.sessionId,
           user_address: proof.userAddress,
+          relay_address: proof.relayAddress,
           signature: proof.signature,
         },
       })

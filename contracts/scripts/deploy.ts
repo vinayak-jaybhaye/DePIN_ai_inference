@@ -5,7 +5,7 @@ import * as path from "path";
 async function main() {
   const [deployer] = await ethers.getSigners();
   console.log("Deploying contracts with:", deployer.address);
-  console.log("Balance:", ethers.formatEther(await ethers.provider.getBalance(deployer.address)), "ETH");
+  console.log("Balance:", ethers.formatEther(await ethers.provider.getBalance(deployer.address)), "native token");
 
   // Deploy WorkerRegistry
   console.log("\n[1/2] Deploying WorkerRegistry...");

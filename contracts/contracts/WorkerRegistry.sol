@@ -4,7 +4,7 @@ pragma solidity ^0.8.27;
 /**
  * @title WorkerRegistry
  * @notice On-chain registry for GPU inference workers
- * @dev Workers stake ETH to register; clients verify stakes on-chain
+ * @dev Workers stake native gas token to register; clients verify stakes on-chain
  */
 contract WorkerRegistry {
     // Types

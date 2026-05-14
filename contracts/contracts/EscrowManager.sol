@@ -8,7 +8,7 @@ import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 /**
  * @title EscrowManager
  * @notice Manages user escrow deposits and off-chain payment channel settlement
- * @dev Users deposit ETH, workers settle sessions with signed payment proofs
+ * @dev Users deposit native gas token, workers settle sessions with signed payment proofs
  */
 contract EscrowManager is ReentrancyGuard {
     using ECDSA for bytes32;
@@ -33,7 +33,7 @@ contract EscrowManager is ReentrancyGuard {
     // Deposit
 
     /**
-     * @notice Lock ETH into escrow for the caller
+     * @notice Lock native gas token into escrow for the caller
      */
     function deposit() external payable {
         require(msg.value > 0, "Must deposit > 0");
@@ -42,7 +42,7 @@ contract EscrowManager is ReentrancyGuard {
     }
 
     /**
-     * @notice Lock ETH into escrow for a specific session address
+     * @notice Lock native gas token into escrow for a specific session address
      */
     function depositFor(address user) external payable {
         require(msg.value > 0, "Must deposit > 0");
@@ -74,7 +74,7 @@ contract EscrowManager is ReentrancyGuard {
      * @param relay      Address of the relay to receive fee
      * @param amount     Total amount in wei
      * @param sessionId  Unique session identifier
-     * @param userSignature  EIP-191 signature from the user
+     * @param userSignature  EIP-191 signature from the user over (worker, relay, amount, sessionId, chainId)
      */
     function settle(
         address user,
@@ -91,7 +91,7 @@ contract EscrowManager is ReentrancyGuard {
 
         // Verify user signature
         bytes32 messageHash = keccak256(
-            abi.encodePacked(worker, amount, sessionId, block.chainid)
+            abi.encodePacked(worker, relay, amount, sessionId, block.chainid)
         );
         bytes32 ethSignedHash = messageHash.toEthSignedMessageHash();
         address signer = ethSignedHash.recover(userSignature);
@@ -131,12 +131,13 @@ contract EscrowManager is ReentrancyGuard {
     function verifyPaymentProof(
         address user,
         address worker,
+        address relay,
         uint256 amount,
         bytes32 sessionId,
         bytes calldata sig
     ) external view returns (bool) {
         bytes32 messageHash = keccak256(
-            abi.encodePacked(worker, amount, sessionId, block.chainid)
+            abi.encodePacked(worker, relay, amount, sessionId, block.chainid)
         );
         bytes32 ethSignedHash = messageHash.toEthSignedMessageHash();
         address signer = ethSignedHash.recover(sig);

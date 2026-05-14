@@ -71,7 +71,7 @@ export default function AppShell({ activePage, onNavigate, isConnected, escrowBa
             </span>
           </div>
           <p className="kv-label mt-2">Escrow Balance</p>
-          <p className="kv-value mt-0.5">{escrowBalance} ETH</p>
+          <p className="kv-value mt-0.5">{escrowBalance} POL</p>
         </div>
       </aside>
 
@@ -145,7 +145,7 @@ export default function AppShell({ activePage, onNavigate, isConnected, escrowBa
             </nav>
 
             <div className="wallet-block">
-              Escrow: <span className="kv-value">{escrowBalance} ETH</span>
+              Escrow: <span className="kv-value">{escrowBalance} POL</span>
             </div>
           </aside>
         </>

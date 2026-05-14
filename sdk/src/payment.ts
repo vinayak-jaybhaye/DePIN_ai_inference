@@ -10,6 +10,7 @@ import { signPaymentProof } from "./crypto";
 export interface PaymentProof {
   sessionId: string;
   workerAddress: string;
+  relayAddress: string;
   amountWei: string; // string for JSON serialization of bigint
   userAddress: string;
   signature: string;
@@ -18,6 +19,7 @@ export interface PaymentProof {
 export class PaymentChannel {
   private readonly sessionId: string;
   private readonly workerAddress: string;
+  private readonly relayAddress: string;
   private readonly userPrivateKey: string;
   private readonly userAddress: string;
   private readonly pricePerToken: bigint;
@@ -28,12 +30,14 @@ export class PaymentChannel {
 
   constructor(
     workerAddress: string,
+    relayAddress: string,
     pricePerToken: bigint,
     chainId: bigint,
     privateKey: string
   ) {
     this.sessionId = ethers.keccak256(ethers.randomBytes(32));
     this.workerAddress = workerAddress;
+    this.relayAddress = relayAddress;
     this.pricePerToken = pricePerToken;
     this.chainId = chainId;
     this.userPrivateKey = privateKey;
@@ -49,6 +53,7 @@ export class PaymentChannel {
 
     const signature = signPaymentProof(
       this.workerAddress,
+      this.relayAddress,
       this.currentAmountWei,
       this.sessionId,
       this.chainId,
@@ -60,6 +65,7 @@ export class PaymentChannel {
     return {
       sessionId: this.sessionId,
       workerAddress: this.workerAddress,
+      relayAddress: this.relayAddress,
       amountWei: this.currentAmountWei.toString(),
       userAddress: this.userAddress,
       signature,
@@ -70,6 +76,7 @@ export class PaymentChannel {
   getLatestProof(): PaymentProof {
     const signature = signPaymentProof(
       this.workerAddress,
+      this.relayAddress,
       this.currentAmountWei,
       this.sessionId,
       this.chainId,
@@ -79,6 +86,7 @@ export class PaymentChannel {
     return {
       sessionId: this.sessionId,
       workerAddress: this.workerAddress,
+      relayAddress: this.relayAddress,
       amountWei: this.currentAmountWei.toString(),
       userAddress: this.userAddress,
       signature,

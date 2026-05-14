@@ -44,7 +44,7 @@ export default function PaymentTracker({
 
             <div className="grid gap-2 sm:grid-cols-3">
               <div className="panel-soft kv-row"><span className="kv-label">Tokens</span><span className="font-semibold">{tokensGenerated}</span></div>
-              <div className="panel-soft kv-row"><span className="kv-label">Cost</span><span className="font-semibold">{sessionCostEth} ETH</span></div>
+              <div className="panel-soft kv-row"><span className="kv-label">Cost</span><span className="font-semibold">{sessionCostEth} POL</span></div>
               <div className="panel-soft kv-row"><span className="kv-label">Proofs</span><span className="font-semibold">{proofsCount}</span></div>
             </div>
           </div>
@@ -72,7 +72,7 @@ export default function PaymentTracker({
         {canSettle && (
           <div className="panel-soft">
             <p className="text-[12px] text-[#d8e6f9]">
-              Session complete. Settle the final amount of <span className="font-semibold">{sessionCostEth} ETH</span> on-chain.
+              Session complete. Settle the final amount of <span className="font-semibold">{sessionCostEth} POL</span> on-chain.
             </p>
 
             <button onClick={onSettle} disabled={isSettling} className="btn-primary mt-3">

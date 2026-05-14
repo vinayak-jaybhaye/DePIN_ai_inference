@@ -5,7 +5,11 @@
  * streaming inference → incremental payments → settlement.
  */
 import { ethers } from "ethers";
-import { encryptForWorker, generateSessionKeypair } from "./crypto";
+import {
+  decryptFromWorker,
+  encryptForWorker,
+  generateSessionKeypair,
+} from "./crypto";
 import { PaymentChannel, PaymentProof } from "./payment";
 import { RelayClient } from "./relay-client";
 import { Discovery, WorkerAd } from "./discovery";
@@ -16,7 +20,7 @@ const ESCROW_ABI = [
   "function withdraw(uint256 amount)",
   "function settle(address user, address worker, address relay, uint256 amount, bytes32 sessionId, bytes userSignature)",
   "function getEscrow(address user) view returns (uint256)",
-  "function verifyPaymentProof(address user, address worker, uint256 amount, bytes32 sessionId, bytes sig) view returns (bool)",
+  "function verifyPaymentProof(address user, address worker, address relay, uint256 amount, bytes32 sessionId, bytes sig) view returns (bool)",
   "event Deposited(address indexed user, uint256 amount, uint256 newBalance)",
   "event Settled(bytes32 indexed sessionId, address indexed user, address indexed worker, address relay, uint256 amount)",
   "event Withdrawn(address indexed user, uint256 amount, uint256 remaining)",
@@ -28,6 +32,9 @@ const REGISTRY_ABI = [
   "function isStaked(address) view returns (bool)",
 ];
 
+const DEFAULT_CHAIN_ID = 80002; // Polygon Amoy
+const DEFAULT_RELAY_FEE_ADDRESS = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+
 // Types
 export interface DePINClientConfig {
   relayUrl: string;
@@ -36,6 +43,7 @@ export interface DePINClientConfig {
   rpcUrl: string;
   privateKey: string;
   chainId?: number;
+  relayFeeAddress?: string;
 }
 
 export interface InferenceStats {
@@ -63,12 +71,16 @@ export class DePINClient {
   private discovery: Discovery;
   private relayUrl: string;
   private chainId: bigint;
+  private relayFeeAddress: string;
 
   constructor(config: DePINClientConfig) {
     this.provider = new ethers.JsonRpcProvider(config.rpcUrl);
     this.wallet = new ethers.Wallet(config.privateKey, this.provider);
     this.relayUrl = config.relayUrl.replace(/\/$/, "");
-    this.chainId = BigInt(config.chainId ?? 31337);
+    this.chainId = BigInt(config.chainId ?? DEFAULT_CHAIN_ID);
+    this.relayFeeAddress = ethers.getAddress(
+      config.relayFeeAddress ?? DEFAULT_RELAY_FEE_ADDRESS
+    );
 
     this.escrow = new ethers.Contract(
       config.escrowContract,
@@ -96,10 +108,10 @@ export class DePINClient {
 
   // Escrow
 
-  /** Deposit ETH into escrow. Returns tx hash. */
-  async depositEscrow(amountEth: string): Promise<string> {
+  /** Deposit native gas token into escrow. Returns tx hash. */
+  async depositEscrow(amountNative: string): Promise<string> {
     const tx = await this.escrow.deposit({
-      value: ethers.parseEther(amountEth),
+      value: ethers.parseEther(amountNative),
     });
     const receipt = await tx.wait();
     return receipt.hash;
@@ -152,13 +164,19 @@ export class DePINClient {
           workerPubKey = data.public_key ?? "";
         }
       } catch {
-        console.warn("[SDK] Could not fetch worker public key, sending plaintext");
+        console.warn("[SDK] Could not fetch worker public key");
       }
+    }
+    if (!workerPubKey) {
+      throw new Error(
+        "Worker public key unavailable. Cannot run end-to-end encrypted inference."
+      );
     }
 
     // 3. Set up payment channel
     const payment = new PaymentChannel(
       worker.address,
+      this.relayFeeAddress,
       worker.pricePerToken,
       this.chainId,
       this.wallet.privateKey
@@ -172,12 +190,7 @@ export class DePINClient {
     const session = generateSessionKeypair();
 
     // 5. Encrypt prompt
-    let encryptedPrompt: string;
-    if (workerPubKey) {
-      encryptedPrompt = encryptForWorker(prompt, workerPubKey);
-    } else {
-      encryptedPrompt = prompt; // Fallback plaintext for demo
-    }
+    const encryptedPrompt = encryptForWorker(prompt, workerPubKey);
 
     // 6. Connect to worker via relay
     let fullResponse = "";
@@ -185,6 +198,8 @@ export class DePINClient {
     let done = false;
 
     const relayClient = new RelayClient({
+      decryptToken: (encrypted: string) =>
+        decryptFromWorker(encrypted, session.privateKey),
       onToken: (token: string, count: number) => {
         fullResponse += token;
         totalTokens = count;
@@ -253,7 +268,7 @@ export class DePINClient {
     relayClient.disconnect();
 
     console.log(
-      `[SDK] Inference complete: ${totalTokens} tokens, cost ${ethers.formatEther(stats.totalCostWei)} ETH`
+      `[SDK] Inference complete: ${totalTokens} tokens, cost ${ethers.formatEther(stats.totalCostWei)} POL`
     );
 
     return fullResponse;
@@ -287,6 +302,7 @@ export { PaymentChannel, PaymentProof } from "./payment";
 export { RelayClient } from "./relay-client";
 export { Discovery, WorkerAd } from "./discovery";
 export {
+  decryptFromWorker,
   encryptForWorker,
   generateSessionKeypair,
   signPaymentProof,

@@ -6,13 +6,23 @@ import PaymentTracker from './components/PaymentTracker';
 import AppShell from './components/layout/AppShell';
 import type { AppPage } from './components/layout/AppShell';
 import PageContainer from './components/layout/PageContainer';
+import {
+  createSessionCryptoContext,
+  decryptWorkerMessage,
+  encryptPromptForWorker,
+} from './crypto/e2e';
 
 // Config
 const RELAY_URL = import.meta.env.VITE_RELAY_URL || 'http://localhost:8001';
-const RPC_URL = import.meta.env.VITE_RPC_URL || 'http://127.0.0.1:8545';
-const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || '31337');
+const RPC_URL = import.meta.env.VITE_RPC_URL || 'https://rpc-amoy.polygon.technology';
+const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || '80002');
+const CHAIN_NAME = import.meta.env.VITE_CHAIN_NAME || 'Polygon Amoy';
+const NATIVE_TOKEN_NAME = import.meta.env.VITE_NATIVE_TOKEN_NAME || 'POL';
+const NATIVE_TOKEN_SYMBOL = import.meta.env.VITE_NATIVE_TOKEN_SYMBOL || 'POL';
+const BLOCK_EXPLORER_URL = import.meta.env.VITE_BLOCK_EXPLORER_URL ?? 'https://amoy.polygonscan.com';
 const ESCROW_CONTRACT = import.meta.env.VITE_ESCROW_CONTRACT || '';
 const WORKER_STATUS_URL = import.meta.env.VITE_WORKER_STATUS_URL || 'http://localhost:8002';
+const RELAY_FEE_ADDRESS = import.meta.env.VITE_RELAY_FEE_ADDRESS || '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const PRICE_PER_TOKEN_WEI = 10_000_000_000n; // 10 gwei
 const MIN_PROOF_TOKENS = 1n; // compatibility with workers that reject zero-amount proofs
 
@@ -48,8 +58,6 @@ export default function App() {
   const [isConnected, setIsConnected] = useState(false);
   const signerRef = useRef<ethers.Signer | null>(null);
   const providerRef = useRef<ethers.BrowserProvider | null>(null);
-
-  // Session Wallet (Burner) for auto-signing
   const sessionWalletRef = useRef<ethers.Wallet | null>(null);
 
   // App state
@@ -70,7 +78,7 @@ export default function App() {
   // Final proof for settlement
   const lastProofRef = useRef<SessionProof | null>(null);
 
-  // Initialize session wallet
+  // Persistent session wallet for auto-signing proofs without MetaMask prompts.
   useEffect(() => {
     let key = localStorage.getItem('depin_session_key');
     if (!key) {
@@ -79,7 +87,6 @@ export default function App() {
       localStorage.setItem('depin_session_key', key);
     }
     sessionWalletRef.current = new ethers.Wallet(key);
-    console.log('[Session Key] Loaded:', sessionWalletRef.current.address);
   }, []);
 
   // MetaMask Wallet Connection
@@ -104,14 +111,18 @@ export default function App() {
         });
       } catch (switchErr: any) {
         if (switchErr.code === 4902) {
+          const addChainParams: any = {
+            chainId: '0x' + CHAIN_ID.toString(16),
+            chainName: CHAIN_NAME,
+            rpcUrls: [RPC_URL],
+            nativeCurrency: { name: NATIVE_TOKEN_NAME, symbol: NATIVE_TOKEN_SYMBOL, decimals: 18 },
+          };
+          if (BLOCK_EXPLORER_URL) {
+            addChainParams.blockExplorerUrls = [BLOCK_EXPLORER_URL];
+          }
           await window.ethereum.request({
             method: 'wallet_addEthereumChain',
-            params: [{
-              chainId: '0x' + CHAIN_ID.toString(16),
-              chainName: 'Hardhat Local',
-              rpcUrls: [RPC_URL],
-              nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
-            }],
+            params: [addChainParams],
           });
         }
       }
@@ -157,7 +168,6 @@ export default function App() {
   // Escrow 
 
   const refreshEscrow = useCallback(async () => {
-    // Escrow balance always checked for the SERVER SESSION KEY, not MetaMask!
     if (!ESCROW_CONTRACT || !sessionWalletRef.current) return;
     try {
       const readProvider = new ethers.JsonRpcProvider(RPC_URL);
@@ -187,7 +197,7 @@ export default function App() {
     }
     try {
       const contract = new ethers.Contract(ESCROW_CONTRACT, ESCROW_ABI, signerRef.current);
-      // We deposit from MetaMask but attribute it to the local Session Wallet!
+      // One MetaMask tx to fund the persistent session signer used by inference.
       const tx = await contract.depositFor(sessionWalletRef.current.address, { value: ethers.parseEther('0.01') });
       await tx.wait();
       await refreshEscrow();
@@ -202,9 +212,8 @@ export default function App() {
   const handleSend = useCallback(async (prompt: string) => {
     if (!sessionWalletRef.current) return;
 
-    // We only need the session wallet to have escrow, metamask isn't strictly needed for chat
     if (parseFloat(escrowBalance) <= 0) {
-      alert('No escrow balance in session key. Connect MetaMask and deposit ETH first.');
+      alert('No escrow balance in session key. Connect MetaMask and deposit POL first.');
       return;
     }
 
@@ -242,16 +251,24 @@ export default function App() {
           workerPubkey = statusData.public_key || '';
         }
       } catch { /* ignore */ }
+      if (!workerPubkey) {
+        setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: 'Worker has no encryption key available.', isStreaming: false } : m));
+        setIsGenerating(false);
+        return;
+      }
+
+      const sessionCrypto = await createSessionCryptoContext();
+      const encryptedPrompt = await encryptPromptForWorker(prompt, workerPubkey, sessionCrypto);
 
       let tokenCount = 0;
       let latestSignedAmount = 0n;
       let proofCounter = 0;
 
-      // Auto-sign proof using local session key
+      // Sign proofs locally using session wallet (no MetaMask popup spam).
       const signProof = (amount: bigint): string => {
         const msgHash = ethers.solidityPackedKeccak256(
-          ['address', 'uint256', 'bytes32', 'uint256'],
-          [workerAddr, amount, sid, CHAIN_ID]
+          ['address', 'address', 'uint256', 'bytes32', 'uint256'],
+          [workerAddr, RELAY_FEE_ADDRESS, amount, sid, CHAIN_ID]
         );
         return sessionWalletRef.current!.signMessageSync(ethers.getBytes(msgHash));
       };
@@ -262,6 +279,7 @@ export default function App() {
           amount_wei: amount.toString(),
           session_id: sid,
           user_address: sessionWalletRef.current!.address,
+          relay_address: RELAY_FEE_ADDRESS,
           signature,
         };
       };
@@ -310,46 +328,58 @@ export default function App() {
         ws.send(JSON.stringify({
           type: 'inference_request',
           session_id: sid,
-          encrypted_prompt: prompt,
+          encrypted_prompt: encryptedPrompt,
           payment_proof: initialProof,
-          user_pubkey: workerPubkey,
+          user_pubkey: sessionCrypto.publicKeyHex,
         }));
       };
 
       ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
+        void (async () => {
+          try {
+            const data = JSON.parse(event.data);
 
-          if (data.type === 'token') {
-            tokenCount = data.token_count || tokenCount + 1;
-            const runningCost = BigInt(tokenCount) * PRICE_PER_TOKEN_WEI;
+            if (data.type === 'token') {
+              if (typeof data.content_enc !== 'string') {
+                throw new Error('Encrypted token payload missing from worker');
+              }
 
-            setCurrentTokens(tokenCount);
-            setSessionCostEth(parseFloat(ethers.formatEther(runningCost)).toFixed(6));
+              const token = await decryptWorkerMessage(data.content_enc, sessionCrypto);
+              tokenCount = data.token_count || tokenCount + 1;
+              const runningCost = BigInt(tokenCount) * PRICE_PER_TOKEN_WEI;
 
-            setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + data.content, workerAddress: workerAddr } : m));
-            sendPaymentUpdate(tokenCount);
+              setCurrentTokens(tokenCount);
+              setSessionCostEth(parseFloat(ethers.formatEther(runningCost)).toFixed(6));
 
-          } else if (data.type === 'done') {
-            const finalTokens = data.total_tokens || tokenCount;
-            const finalCost = BigInt(finalTokens) * PRICE_PER_TOKEN_WEI;
+              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + token, workerAddress: workerAddr } : m));
+              sendPaymentUpdate(tokenCount);
 
-            setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, isStreaming: false, tokenCount: finalTokens } : m));
-            setCurrentTokens(finalTokens);
-            setSessionCostEth(parseFloat(ethers.formatEther(finalCost)).toFixed(6));
-            setIsGenerating(false);
-            setCanSettle(false);
+            } else if (data.type === 'done') {
+              const finalTokens = data.total_tokens || tokenCount;
+              const finalCost = BigInt(finalTokens) * PRICE_PER_TOKEN_WEI;
 
-            // Push final exact proof before closing.
-            sendPaymentUpdate(finalTokens);
+              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, isStreaming: false, tokenCount: finalTokens } : m));
+              setCurrentTokens(finalTokens);
+              setSessionCostEth(parseFloat(ethers.formatEther(finalCost)).toFixed(6));
+              setIsGenerating(false);
+              setCanSettle(false);
 
-            setTimeout(() => ws.close(), 75);
-          } else if (data.type === 'error') {
-            setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + `\n\nError: ${data.message}`, isStreaming: false } : m));
+              // Push final exact proof before closing.
+              sendPaymentUpdate(finalTokens);
+
+              setTimeout(() => ws.close(), 75);
+            } else if (data.type === 'error') {
+              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + `\n\nError: ${data.message}`, isStreaming: false } : m));
+              setIsGenerating(false);
+              ws.close();
+            }
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'Unknown decryption error';
+            setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: `Error: ${message}`, isStreaming: false } : m));
             setIsGenerating(false);
             ws.close();
           }
-        } catch { /* ignore */ }
+        })();
       };
 
       ws.onerror = () => {
@@ -380,12 +410,10 @@ export default function App() {
       const proof = lastProofRef.current;
       const contract = new ethers.Contract(ESCROW_CONTRACT, ESCROW_ABI, signerRef.current);
 
-      const relayAddress = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
-
       const tx = await contract.settle(
-        sessionWalletRef.current.address, // Correct user address (session key)
+        sessionWalletRef.current.address,
         proof.workerAddress,
-        relayAddress,
+        RELAY_FEE_ADDRESS,
         proof.amountWei,
         proof.sessionId,
         proof.signature

@@ -5,7 +5,7 @@ FastAPI + WebSocket relay server. Acts as a "blind courier" between
 SDK clients and GPU workers — forwards encrypted bytes without reading content.
 
 Endpoints:
-  WS  /worker/register/{worker_address}       — worker registration
+  WS  /worker/register/{worker_address}        — worker registration
   WS  /client/connect/{worker_address}/{sid}   — client tunnel to worker
   GET /status                                  — relay status JSON
   GET /workers                                 — list connected workers

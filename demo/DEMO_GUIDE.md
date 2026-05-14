@@ -58,9 +58,9 @@ Navigate to **http://localhost:5173** — you'll see the three-panel interface.
 **Talking point:** *"This is our decentralized inference network dashboard. On the left is the network status, center is the chat, right is the payment tracker."*
 
 #### 2. Deposit Escrow
-Click **"Deposit 0.01 ETH"** in the left panel.
+Click **"Deposit 0.01 POL"** in the left panel.
 
-**Talking point:** *"Users pre-fund an on-chain escrow smart contract. This ETH is locked until either the user withdraws it or a worker settles a completed session."*
+**Talking point:** *"Users pre-fund an on-chain escrow smart contract. This POL is locked until either the user withdraws it or a worker settles a completed session."*
 
 #### 3. Send a Prompt
 Type something like *"Explain what blockchain is in 3 sentences"* and press Send.
@@ -89,6 +89,6 @@ After generation completes, click **"⛓ Settle On-Chain"**.
 
 1. **No single point of failure** — workers connect outbound to relays; no port forwarding needed
 2. **End-to-end encryption** — relay is a blind courier, cannot read prompts or responses
-3. **Economic security** — workers stake ETH to register; users lock funds in escrow
+3. **Economic security** — workers stake POL to register; users lock funds in escrow
 4. **Off-chain scaling** — payment channel signs proofs per-token-batch, settles once on-chain
 5. **Censorship resistance** — any GPU owner can be a worker; any relay can route traffic

@@ -119,7 +119,7 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
     return `${m}m ${sec}s`;
   };
 
-  const formatEthFromWei = (weiStr: string) => {
+  const formatPolFromWei = (weiStr: string) => {
     try {
       const wei = BigInt(weiStr || '0');
       const whole = wei / 1000000000000000000n;
@@ -155,10 +155,10 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
 
               <div className="panel-soft row-between">
                 <span className="kv-label">Escrowed Balance</span>
-                <span className="text-[16px] font-semibold">{escrowBalance} ETH</span>
+                <span className="text-[16px] font-semibold">{escrowBalance} POL</span>
               </div>
 
-              <button onClick={onDeposit} className="btn-secondary">Deposit 0.01 ETH</button>
+              <button onClick={onDeposit} className="btn-secondary">Deposit 0.01 POL</button>
             </div>
           )}
         </section>
@@ -212,7 +212,7 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
                   <div className="kv-row"><span className="kv-label">Completed</span><span>{w.completedSessions}</span></div>
                   <div className="kv-row"><span className="kv-label">Rejected / Failed</span><span>{w.rejectedSessions} / {w.failedSessions}</span></div>
                   <div className="kv-row"><span className="kv-label">Proofs</span><span>{w.trackedPaymentProofs}</span></div>
-                  <div className="kv-row"><span className="kv-label">Earned</span><span>{formatEthFromWei(w.totalEarnedWei)} ETH</span></div>
+                  <div className="kv-row"><span className="kv-label">Earned</span><span>{formatPolFromWei(w.totalEarnedWei)} POL</span></div>
                 </div>
 
                 <div className="mt-2 text-[11px] text-[#9bb0ca]">Last: {w.lastEvent}</div>

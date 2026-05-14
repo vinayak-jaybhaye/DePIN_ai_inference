@@ -1,119 +1,152 @@
 # DePIN AI Inference Network
 
-A decentralized peer-to-peer network for AI inference where users send prompts through relay nodes to GPU workers, with payments handled via cryptographic off-chain payment channels settled on an EVM smart contract.
+A decentralized AI inference demo where users send encrypted prompts through a relay to GPU workers, with payments settled on-chain through Solidity smart contracts.
+
+## Overview
+
+The system is split into five parts:
+
+- Frontend: React + Vite demo UI for chat, network status, and escrow tracking
+- Relay: FastAPI WebSocket blind courier that forwards ciphertext only
+- Worker: Python inference node that decrypts prompts, calls Ollama, and streams encrypted output
+- Contracts: Hardhat project with `EscrowManager` and `WorkerRegistry`
+- SDK: TypeScript client for discovery, encryption, relay transport, and payment proofs
 
 ## Architecture
 
-```
+```text
 ┌─────────────┐     ┌──────────────┐     ┌──────────────┐     ┌─────────┐
-│   Frontend   │────▶│  Relay Node  │────▶│  GPU Worker   │────▶│ Ollama  │
-│   (React)    │◀────│  (FastAPI)   │◀────│   (Python)    │◀────│  (LLM)  │
+│  Frontend   │────▶│   Relay      │────▶│   Worker     │────▶│ Ollama  │
+│  (React)    │◀────│  (FastAPI)   │◀────│  (Python)    │◀────│  LLM    │
 └─────────────┘     └──────────────┘     └──────────────┘     └─────────┘
        │                                        │
-       │              ┌──────────────┐          │
-       └─────────────▶│  Hardhat/EVM │◀─────────┘
-                      │  Smart Contracts      │
-                      │ (Escrow + Registry)   │
-                      └──────────────┘
+       └──────────────▶  Hardhat / EVM  ◀───────┘
+                    Escrow + worker registry
 ```
 
-**Data flow:** User prompt → SDK encrypts (X25519 + AES-256-GCM) → relay forwards encrypted bytes → worker decrypts → Ollama generates → tokens stream back → payment proofs signed per batch → final settlement on-chain.
+Flow: user prompt → X25519/AES-GCM encryption → relay forwards ciphertext → worker decrypts and runs Ollama → worker encrypts streamed tokens back to the client → incremental payment proofs are signed and settled on-chain.
+
+## Requirements
+
+- Node.js 18+
+- Python 3.11+
+- Ollama installed locally
+- MetaMask if you want to use the browser demo against Polygon Amoy
 
 ## Quick Start
 
 ```bash
-# 1. Clone & install
-cd depin-inference
+git clone https://github.com/<your-org>/DePIN_ai_inference.git
+cd DePIN_ai_inference
+
+# Install JavaScript dependencies
 cd contracts && npm install
 cd ../sdk && npm install
 cd ../frontend && npm install
 
-# 2. Install Python deps
-cd ../relay && pip install -r requirements.txt
-cd ../worker && pip install -r requirements.txt
+# Set up Python environments
+cd ../relay
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 
-# 3. Pull AI model
-ollama pull tinyllama
+cd ../worker
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 
-# 4. Launch everything
+# Configure env files
+cd ..
+cp .env.example .env
+cp worker/.env.example worker/.env
+cp relay/.env.example relay/.env
+cp frontend/.env.example frontend/.env
+
+# Optional: download a local model
+ollama pull qwen2.5:3b
+
+# Run the full demo
 ./scripts/start-demo.sh
-
-# 5. Open http://localhost:5173
 ```
 
-## How It Works
+Open http://localhost:5173 after the launcher finishes.
 
-**Smart Contracts** — Two Solidity contracts on EVM: `EscrowManager` locks user ETH and settles payment proofs; `WorkerRegistry` tracks staked GPU workers with their models and pricing.
+## Environment
 
-**Relay Node** — A FastAPI WebSocket server that acts as a blind courier. It tunnels encrypted bytes between clients and workers without reading content. Workers connect outbound, eliminating NAT traversal issues.
+Use the provided templates and fill in only the values you need:
 
-**GPU Worker** — Connects to the relay, receives encrypted inference requests, verifies EIP-191 payment signatures, checks on-chain escrow balances, decrypts prompts using X25519 ECDH, and streams tokens from Ollama back through the relay.
+- Root: `.env.example` for blockchain and deployment settings
+- Relay: `relay/.env.example` for relay capacity and port overrides
+- Worker: `worker/.env.example` for wallet, RPC, contract, and Ollama settings
+- Frontend: `frontend/.env.example` for Vite runtime values
 
-**Client SDK** — TypeScript library that discovers workers, encrypts prompts, manages WebSocket connections, and signs incremental payment proofs. Every 10 tokens, a new signed proof is sent to the worker.
+The demo launcher can generate local `.env` files for you, but the examples are the source of truth for committed configuration.
 
-**Frontend** — React three-panel UI showing network status, streaming chat, and live payment tracking with on-chain settlement.
+## Run Components Separately
 
-## Component Overview
+```bash
+# Terminal 1: local chain
+cd contracts && npx hardhat node
 
-| Component | Language | Port | Purpose |
-|-----------|----------|------|---------|
-| Contracts | Solidity | — | Escrow + worker registry on-chain |
-| Relay | Python | 8001 | WebSocket message relay |
-| Worker | Python | 8002 | AI inference + payment verification |
-| SDK | TypeScript | — | Client library for encryption + payments |
-| Frontend | React/TS | 5173 | Demo web interface |
-| Hardhat | TypeScript | 8545 | Local EVM node |
+# Terminal 2: deploy contracts
+cd contracts && npx hardhat run scripts/deploy.ts --network localhost
 
-## Security Model
+# Terminal 3: relay
+cd relay && ./.venv/bin/python relay.py
 
-| Attack | Mitigation |
-|--------|------------|
-| **Replay payment** | `sessionId` marked as settled in contract mapping; cannot reuse |
-| **Forged payment proof** | ECDSA signature verification recovers signer; must match user |
-| **Worker impersonation** | Workers stake ETH on-chain; verified before selection |
-| **Prompt eavesdropping** | X25519 ECDH + AES-256-GCM encryption; relay sees only ciphertext |
-| **Reentrancy** | OpenZeppelin `ReentrancyGuard` on all state-changing functions |
-| **Overpayment** | Contract checks `amount <= userEscrow[user]` before transfer |
-| **Worker DoS** | Load shedding: max concurrent sessions enforced at worker level |
+# Terminal 4: worker
+cd worker && ./.venv/bin/python worker.py
 
-## Tech Stack
+# Terminal 5: frontend
+cd frontend && npm run dev
+```
 
-| Layer | Technology |
-|-------|-----------|
-| Blockchain | Solidity 0.8.27, Hardhat, ethers.js v6 |
-| Relay | Python 3.11+, FastAPI, WebSockets |
-| Worker | Python 3.11+, Ollama, web3.py, cryptography |
-| SDK | TypeScript, Node.js crypto, ethers.js v6 |
-| Frontend | React 19, Vite 6, Tailwind CSS |
-| AI Runtime | Ollama (tinyllama / llama3.2) |
+## Useful Commands
 
-## College Project Scope
-
-This is a working demonstration. Honest notes on simplifications:
-
-1. **Discovery** — Uses relay HTTP endpoint instead of libp2p DHT
-2. **NAT traversal** — All on localhost; no real CGNAT bypass
-3. **Reputation** — No DHT score; only on-chain stake check
-4. **Disputes** — No fraud proof system; just slashing placeholder
-5. **Model verification** — Trusts worker's declared model name
-6. **Relay redundancy** — Single relay; no failover
-7. **Token standard** — Native ETH; not ERC-20
-8. **Session timeout** — No automatic escrow expiry
+```bash
+cd contracts && npm test        # Solidity tests
+cd contracts && npm run lint    # Prettier check
+cd frontend && npm run lint     # ESLint + Prettier
+cd frontend && npm run build    # Production build
+cd sdk && npm run build         # TypeScript SDK build
+ruff check relay/ worker/       # Python linting
+```
 
 ## Project Structure
 
-```
-depin-inference/
-├── contracts/           # Solidity smart contracts + Hardhat
-├── relay/               # Python relay node (FastAPI)
-├── worker/              # Python GPU worker node
-├── sdk/                 # TypeScript client SDK
-├── frontend/            # React demo UI (Vite + Tailwind)
-├── scripts/             # Deploy, fund, and demo scripts
-├── demo/                # Demo presentation guide
-└── deployed-addresses.json  # Contract addresses (auto-generated)
+```text
+.
+├── contracts/    Hardhat project and Solidity contracts
+├── demo/         Presentation notes and walkthrough
+├── frontend/     React/Vite demo application
+├── relay/        FastAPI relay server
+├── sdk/          TypeScript client SDK
+├── scripts/      Local demo launcher and helpers
+└── worker/       Python worker node
 ```
 
-## License
+## Security Notes
 
-MIT — Built for college mini project demonstration.
+- Relay never sees plaintext prompts or responses
+- Workers authenticate requests with payment proofs and escrow checks
+- Streamed tokens are encrypted end-to-end with a session key
+- On-chain settlement prevents replaying the same session proof
+- `ReentrancyGuard` protects mutable contract paths
+
+## Demo Scope
+
+This repository is intentionally scoped as a working demo, not a production network:
+
+- Discovery uses the relay and on-chain registry instead of a DHT
+- Workers are expected to run on localhost or a trusted test setup
+- There is a single relay with no failover layer
+- Fraud proofs, slashing automation, and attestation are simplified
+- The settlement token is native POL on Polygon Amoy by default
+
+## Documentation
+
+- Demo guide: [DEMO_GUIDE.md](demo/DEMO_GUIDE.md)
+- Polish summary: [POLISH_SUMMARY.md](POLISH_SUMMARY.md)
+- License: [LICENSE](LICENSE)
+
+## Contributing
+
+Issues and PRs are welcome. Please include clear reproduction steps for bugs and keep changes focused.

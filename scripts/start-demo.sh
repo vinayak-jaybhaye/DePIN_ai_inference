@@ -56,6 +56,17 @@ fi
 echo ""
 echo "[2/6] Starting Hardhat local node…"
 cd "$PROJECT_DIR/contracts"
+# Ensure we always start from a clean in-memory chain.
+pkill -f "[h]ardhat node" 2>/dev/null || true
+if command -v lsof >/dev/null 2>&1; then
+  PORT_PIDS=$(lsof -ti:8545 2>/dev/null || true)
+  if [ -n "$PORT_PIDS" ]; then
+    echo "  • Clearing existing process(es) on :8545"
+    kill $PORT_PIDS 2>/dev/null || true
+    sleep 1
+    kill -9 $PORT_PIDS 2>/dev/null || true
+  fi
+fi
 npx hardhat node &>/dev/null &
 PIDS+=($!)
 sleep 3
@@ -82,6 +93,11 @@ if [ -f "$PROJECT_DIR/deployed-addresses.json" ]; then
 VITE_RELAY_URL=http://localhost:8001
 VITE_RPC_URL=http://127.0.0.1:8545
 VITE_CHAIN_ID=31337
+VITE_CHAIN_NAME=Hardhat Local
+VITE_NATIVE_TOKEN_NAME=ETH
+VITE_NATIVE_TOKEN_SYMBOL=ETH
+VITE_BLOCK_EXPLORER_URL=
+VITE_RELAY_FEE_ADDRESS=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC
 VITE_ESCROW_CONTRACT=$ESCROW
 VITE_REGISTRY_CONTRACT=$REGISTRY
 EOF
@@ -106,6 +122,9 @@ if [ ! -f .env ]; then
   cp .env.example .env
   # Use Hardhat account #2 private key
   sed -i "s/WORKER_PRIVATE_KEY=/WORKER_PRIVATE_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d/" .env
+  sed -i "s/RELAY_FEE_ADDRESS=.*/RELAY_FEE_ADDRESS=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC/" .env
+  sed -i "s|RPC_URL=.*|RPC_URL=http://127.0.0.1:8545|" .env
+  sed -i "s/CHAIN_ID=.*/CHAIN_ID=31337/" .env
   [ -n "$ESCROW" ] && sed -i "s/ESCROW_CONTRACT=/ESCROW_CONTRACT=$ESCROW/" .env
   [ -n "$REGISTRY" ] && sed -i "s/REGISTRY_CONTRACT=/REGISTRY_CONTRACT=$REGISTRY/" .env
 fi

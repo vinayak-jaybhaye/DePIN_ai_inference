@@ -166,14 +166,15 @@ export function decryptFromWorker(
  */
 export function signPaymentProof(
   workerAddress: string,
+  relayAddress: string,
   amountWei: bigint,
   sessionId: string,
   chainId: bigint,
   privateKey: string
 ): string {
   const messageHash = ethers.solidityPackedKeccak256(
-    ["address", "uint256", "bytes32", "uint256"],
-    [workerAddress, amountWei, sessionId, chainId]
+    ["address", "address", "uint256", "bytes32", "uint256"],
+    [workerAddress, relayAddress, amountWei, sessionId, chainId]
   );
   const wallet = new ethers.Wallet(privateKey);
   // signMessageSync returns the signature synchronously
