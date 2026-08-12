@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { ethers } from 'ethers';
 import NetworkStatus from './components/NetworkStatus';
@@ -19,10 +20,12 @@ const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || '80002');
 const CHAIN_NAME = import.meta.env.VITE_CHAIN_NAME || 'Polygon Amoy';
 const NATIVE_TOKEN_NAME = import.meta.env.VITE_NATIVE_TOKEN_NAME || 'POL';
 const NATIVE_TOKEN_SYMBOL = import.meta.env.VITE_NATIVE_TOKEN_SYMBOL || 'POL';
-const BLOCK_EXPLORER_URL = import.meta.env.VITE_BLOCK_EXPLORER_URL ?? 'https://amoy.polygonscan.com';
+const BLOCK_EXPLORER_URL =
+  import.meta.env.VITE_BLOCK_EXPLORER_URL ?? 'https://amoy.polygonscan.com';
 const ESCROW_CONTRACT = import.meta.env.VITE_ESCROW_CONTRACT || '';
 const WORKER_STATUS_URL = import.meta.env.VITE_WORKER_STATUS_URL || 'http://localhost:8002';
-const RELAY_FEE_ADDRESS = import.meta.env.VITE_RELAY_FEE_ADDRESS || '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+const RELAY_FEE_ADDRESS =
+  import.meta.env.VITE_RELAY_FEE_ADDRESS || '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 const PRICE_PER_TOKEN_WEI = 10_000_000_000n; // 10 gwei
 const MIN_PROOF_TOKENS = 1n; // compatibility with workers that reject zero-amount proofs
 
@@ -135,7 +138,6 @@ export default function App() {
       const addr = await signer.getAddress();
       setWalletAddress(addr);
       setIsConnected(true);
-
     } catch (err) {
       console.error('Wallet connection failed:', err);
     }
@@ -165,7 +167,7 @@ export default function App() {
     };
   }, [connectWallet]);
 
-  // Escrow 
+  // Escrow
 
   const refreshEscrow = useCallback(async () => {
     if (!ESCROW_CONTRACT || !sessionWalletRef.current) return;
@@ -198,7 +200,9 @@ export default function App() {
     try {
       const contract = new ethers.Contract(ESCROW_CONTRACT, ESCROW_ABI, signerRef.current);
       // One MetaMask tx to fund the persistent session signer used by inference.
-      const tx = await contract.depositFor(sessionWalletRef.current.address, { value: ethers.parseEther('0.01') });
+      const tx = await contract.depositFor(sessionWalletRef.current.address, {
+        value: ethers.parseEther('0.01'),
+      });
       await tx.wait();
       await refreshEscrow();
     } catch (err: any) {
@@ -209,189 +213,252 @@ export default function App() {
 
   // Inference
 
-  const handleSend = useCallback(async (prompt: string) => {
-    if (!sessionWalletRef.current) return;
+  const handleSend = useCallback(
+    async (prompt: string) => {
+      if (!sessionWalletRef.current) return;
 
-    if (parseFloat(escrowBalance) <= 0) {
-      alert('No escrow balance in session key. Connect MetaMask and deposit POL first.');
-      return;
-    }
-
-    const userMsg: Message = { id: crypto.randomUUID(), role: 'user', content: prompt };
-    const assistantMsg: Message = { id: crypto.randomUUID(), role: 'assistant', content: '', isStreaming: true };
-
-    setMessages(prev => [...prev, userMsg, assistantMsg]);
-    setIsGenerating(true);
-    setCurrentTokens(0);
-    setProofsCount(0);
-    setSessionCostEth('0.000000');
-    setCanSettle(false);
-    setTxHash('');
-    lastProofRef.current = null;
-
-    const sid = ethers.keccak256(ethers.randomBytes(32));
-    setSessionId(sid);
-
-    try {
-      const workersResp = await fetch(`${RELAY_URL}/workers`);
-      const workersData = await workersResp.json();
-      const workers: string[] = workersData.workers || [];
-      if (workers.length === 0) {
-        setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: 'No workers available.', isStreaming: false } : m));
-        setIsGenerating(false);
+      if (parseFloat(escrowBalance) <= 0) {
+        alert('No escrow balance in session key. Connect MetaMask and deposit POL first.');
         return;
       }
 
-      const workerAddr = workers[0];
-      let workerPubkey = '';
+      const userMsg: Message = { id: crypto.randomUUID(), role: 'user', content: prompt };
+      const assistantMsg: Message = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '',
+        isStreaming: true,
+      };
+
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      setIsGenerating(true);
+      setCurrentTokens(0);
+      setProofsCount(0);
+      setSessionCostEth('0.000000');
+      setCanSettle(false);
+      setTxHash('');
+      lastProofRef.current = null;
+
+      const sid = ethers.keccak256(ethers.randomBytes(32));
+      setSessionId(sid);
+
       try {
-        const statusResp = await fetch(`${WORKER_STATUS_URL}/status`);
-        if (statusResp.ok) {
-          const statusData = await statusResp.json();
-          workerPubkey = statusData.public_key || '';
+        const workersResp = await fetch(`${RELAY_URL}/workers`);
+        const workersData = await workersResp.json();
+        const workers: string[] = workersData.workers || [];
+        if (workers.length === 0) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsg.id
+                ? { ...m, content: 'No workers available.', isStreaming: false }
+                : m
+            )
+          );
+          setIsGenerating(false);
+          return;
         }
-      } catch { /* ignore */ }
-      if (!workerPubkey) {
-        setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: 'Worker has no encryption key available.', isStreaming: false } : m));
-        setIsGenerating(false);
-        return;
-      }
 
-      const sessionCrypto = await createSessionCryptoContext();
-      const encryptedPrompt = await encryptPromptForWorker(prompt, workerPubkey, sessionCrypto);
+        const workerAddr = workers[0];
+        let workerPubkey = '';
+        try {
+          const statusResp = await fetch(`${WORKER_STATUS_URL}/status`);
+          if (statusResp.ok) {
+            const statusData = await statusResp.json();
+            workerPubkey = statusData.public_key || '';
+          }
+        } catch {
+          /* ignore */
+        }
+        if (!workerPubkey) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsg.id
+                ? { ...m, content: 'Worker has no encryption key available.', isStreaming: false }
+                : m
+            )
+          );
+          setIsGenerating(false);
+          return;
+        }
 
-      let tokenCount = 0;
-      let latestSignedAmount = 0n;
-      let proofCounter = 0;
+        const sessionCrypto = await createSessionCryptoContext();
+        const encryptedPrompt = await encryptPromptForWorker(prompt, workerPubkey, sessionCrypto);
 
-      // Sign proofs locally using session wallet (no MetaMask popup spam).
-      const signProof = (amount: bigint): string => {
-        const msgHash = ethers.solidityPackedKeccak256(
-          ['address', 'address', 'uint256', 'bytes32', 'uint256'],
-          [workerAddr, RELAY_FEE_ADDRESS, amount, sid, CHAIN_ID]
-        );
-        return sessionWalletRef.current!.signMessageSync(ethers.getBytes(msgHash));
-      };
+        let tokenCount = 0;
+        let latestSignedAmount = 0n;
+        let proofCounter = 0;
 
-      const buildProof = (amount: bigint) => {
-        const signature = signProof(amount);
-        return {
-          amount_wei: amount.toString(),
-          session_id: sid,
-          user_address: sessionWalletRef.current!.address,
-          relay_address: RELAY_FEE_ADDRESS,
-          signature,
+        // Sign proofs locally using session wallet (no MetaMask popup spam).
+        const signProof = (amount: bigint): string => {
+          const msgHash = ethers.solidityPackedKeccak256(
+            ['address', 'address', 'uint256', 'bytes32', 'uint256'],
+            [workerAddr, RELAY_FEE_ADDRESS, amount, sid, CHAIN_ID]
+          );
+          return sessionWalletRef.current!.signMessageSync(ethers.getBytes(msgHash));
         };
-      };
 
-      const initialProofAmount = MIN_PROOF_TOKENS * PRICE_PER_TOKEN_WEI;
-      const initialProof = buildProof(initialProofAmount);
-      latestSignedAmount = initialProofAmount;
-      proofCounter = 1;
-      setProofsCount(proofCounter);
+        const buildProof = (amount: bigint) => {
+          const signature = signProof(amount);
+          return {
+            amount_wei: amount.toString(),
+            session_id: sid,
+            user_address: sessionWalletRef.current!.address,
+            relay_address: RELAY_FEE_ADDRESS,
+            signature,
+          };
+        };
 
-      lastProofRef.current = {
-        workerAddress: workerAddr,
-        amountWei: initialProofAmount,
-        sessionId: sid,
-        signature: initialProof.signature,
-      };
-
-      const wsUrl = RELAY_URL.replace('http://', 'ws://').replace('https://', 'wss://');
-      const ws = new WebSocket(`${wsUrl}/client/connect/${workerAddr}/${sid}`);
-
-      const sendPaymentUpdate = (tokens: number) => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        const billedTokens = BigInt(tokens) > MIN_PROOF_TOKENS ? BigInt(tokens) : MIN_PROOF_TOKENS;
-        const nextAmount = billedTokens * PRICE_PER_TOKEN_WEI;
-        if (nextAmount === latestSignedAmount) return;
-
-        const nextProof = buildProof(nextAmount);
-        ws.send(JSON.stringify({
-          type: 'payment_update',
-          session_id: sid,
-          payment_proof: nextProof,
-        }));
-
-        latestSignedAmount = nextAmount;
-        proofCounter += 1;
+        const initialProofAmount = MIN_PROOF_TOKENS * PRICE_PER_TOKEN_WEI;
+        const initialProof = buildProof(initialProofAmount);
+        latestSignedAmount = initialProofAmount;
+        proofCounter = 1;
         setProofsCount(proofCounter);
+
         lastProofRef.current = {
           workerAddress: workerAddr,
-          amountWei: nextAmount,
+          amountWei: initialProofAmount,
           sessionId: sid,
-          signature: nextProof.signature,
+          signature: initialProof.signature,
         };
-      };
 
-      ws.onopen = () => {
-        ws.send(JSON.stringify({
-          type: 'inference_request',
-          session_id: sid,
-          encrypted_prompt: encryptedPrompt,
-          payment_proof: initialProof,
-          user_pubkey: sessionCrypto.publicKeyHex,
-        }));
-      };
+        const wsUrl = RELAY_URL.replace('http://', 'ws://').replace('https://', 'wss://');
+        const ws = new WebSocket(`${wsUrl}/client/connect/${workerAddr}/${sid}`);
 
-      ws.onmessage = (event) => {
-        void (async () => {
-          try {
-            const data = JSON.parse(event.data);
+        const sendPaymentUpdate = (tokens: number) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const billedTokens =
+            BigInt(tokens) > MIN_PROOF_TOKENS ? BigInt(tokens) : MIN_PROOF_TOKENS;
+          const nextAmount = billedTokens * PRICE_PER_TOKEN_WEI;
+          if (nextAmount === latestSignedAmount) return;
 
-            if (data.type === 'token') {
-              if (typeof data.content_enc !== 'string') {
-                throw new Error('Encrypted token payload missing from worker');
+          const nextProof = buildProof(nextAmount);
+          ws.send(
+            JSON.stringify({
+              type: 'payment_update',
+              session_id: sid,
+              payment_proof: nextProof,
+            })
+          );
+
+          latestSignedAmount = nextAmount;
+          proofCounter += 1;
+          setProofsCount(proofCounter);
+          lastProofRef.current = {
+            workerAddress: workerAddr,
+            amountWei: nextAmount,
+            sessionId: sid,
+            signature: nextProof.signature,
+          };
+        };
+
+        ws.onopen = () => {
+          ws.send(
+            JSON.stringify({
+              type: 'inference_request',
+              session_id: sid,
+              encrypted_prompt: encryptedPrompt,
+              payment_proof: initialProof,
+              user_pubkey: sessionCrypto.publicKeyHex,
+            })
+          );
+        };
+
+        ws.onmessage = (event) => {
+          void (async () => {
+            try {
+              const data = JSON.parse(event.data);
+
+              if (data.type === 'token') {
+                if (typeof data.content_enc !== 'string') {
+                  throw new Error('Encrypted token payload missing from worker');
+                }
+
+                const token = await decryptWorkerMessage(data.content_enc, sessionCrypto);
+                tokenCount = data.token_count || tokenCount + 1;
+                const runningCost = BigInt(tokenCount) * PRICE_PER_TOKEN_WEI;
+
+                setCurrentTokens(tokenCount);
+                setSessionCostEth(parseFloat(ethers.formatEther(runningCost)).toFixed(6));
+
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsg.id
+                      ? { ...m, content: m.content + token, workerAddress: workerAddr }
+                      : m
+                  )
+                );
+                sendPaymentUpdate(tokenCount);
+              } else if (data.type === 'done') {
+                const finalTokens = data.total_tokens || tokenCount;
+                const finalCost = BigInt(finalTokens) * PRICE_PER_TOKEN_WEI;
+
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsg.id
+                      ? { ...m, isStreaming: false, tokenCount: finalTokens }
+                      : m
+                  )
+                );
+                setCurrentTokens(finalTokens);
+                setSessionCostEth(parseFloat(ethers.formatEther(finalCost)).toFixed(6));
+                setIsGenerating(false);
+                setCanSettle(false);
+
+                // Push final exact proof before closing.
+                sendPaymentUpdate(finalTokens);
+
+                setTimeout(() => ws.close(), 75);
+              } else if (data.type === 'error') {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsg.id
+                      ? {
+                          ...m,
+                          content: m.content + `\n\nError: ${data.message}`,
+                          isStreaming: false,
+                        }
+                      : m
+                  )
+                );
+                setIsGenerating(false);
+                ws.close();
               }
-
-              const token = await decryptWorkerMessage(data.content_enc, sessionCrypto);
-              tokenCount = data.token_count || tokenCount + 1;
-              const runningCost = BigInt(tokenCount) * PRICE_PER_TOKEN_WEI;
-
-              setCurrentTokens(tokenCount);
-              setSessionCostEth(parseFloat(ethers.formatEther(runningCost)).toFixed(6));
-
-              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + token, workerAddress: workerAddr } : m));
-              sendPaymentUpdate(tokenCount);
-
-            } else if (data.type === 'done') {
-              const finalTokens = data.total_tokens || tokenCount;
-              const finalCost = BigInt(finalTokens) * PRICE_PER_TOKEN_WEI;
-
-              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, isStreaming: false, tokenCount: finalTokens } : m));
-              setCurrentTokens(finalTokens);
-              setSessionCostEth(parseFloat(ethers.formatEther(finalCost)).toFixed(6));
-              setIsGenerating(false);
-              setCanSettle(false);
-
-              // Push final exact proof before closing.
-              sendPaymentUpdate(finalTokens);
-
-              setTimeout(() => ws.close(), 75);
-            } else if (data.type === 'error') {
-              setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: m.content + `\n\nError: ${data.message}`, isStreaming: false } : m));
+            } catch (err) {
+              const message = err instanceof Error ? err.message : 'Unknown decryption error';
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsg.id
+                    ? { ...m, content: `Error: ${message}`, isStreaming: false }
+                    : m
+                )
+              );
               setIsGenerating(false);
               ws.close();
             }
-          } catch (err) {
-            const message = err instanceof Error ? err.message : 'Unknown decryption error';
-            setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: `Error: ${message}`, isStreaming: false } : m));
-            setIsGenerating(false);
-            ws.close();
-          }
-        })();
-      };
+          })();
+        };
 
-      ws.onerror = () => {
-        setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: 'Connection error.', isStreaming: false } : m));
+        ws.onerror = () => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsg.id
+                ? { ...m, content: 'Connection error.', isStreaming: false }
+                : m
+            )
+          );
+          setIsGenerating(false);
+        };
+      } catch (err) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsg.id ? { ...m, content: `Error: ${err}`, isStreaming: false } : m
+          )
+        );
         setIsGenerating(false);
-      };
-
-    } catch (err) {
-      setMessages(prev => prev.map(m => m.id === assistantMsg.id ? { ...m, content: `Error: ${err}`, isStreaming: false } : m));
-      setIsGenerating(false);
-    }
-  }, [escrowBalance]);
+      }
+    },
+    [escrowBalance]
+  );
 
   // Settlement (Real on-chain)
 

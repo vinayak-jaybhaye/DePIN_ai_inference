@@ -2,7 +2,14 @@
 
 ## Changes Made
 
-### 1. Code Quality & Formatting
+### 1. Modern Monorepo & Dependencies
+- ✅ Introduced **NPM Workspaces** via a root `package.json` for centralized JS package management.
+- ✅ Consolidated Python dependencies from `relay/requirements.txt` and `worker/requirements.txt` into the root `pyproject.toml`.
+- ✅ Replaced native pip installations with `uv sync` for drastically faster, deterministic lockfiles (`uv.lock`).
+- ✅ Created a root `Makefile` exposing self-documenting commands (`make help`, `make install`, `make demo`).
+- ✅ Simplified the CI/CD pipeline and `start-demo.sh` to fully leverage the new tooling.
+
+### 2. Code Quality & Formatting
 - ✅ Added `.prettierrc.json` — Prettier config (100 char line width, 2-space indent, trailing commas)
 - ✅ Updated `frontend/package.json` — Added prettier as devDependency, added `npm run format` script
 - ✅ Updated `contracts/package.json` — Added prettier, fixed test script to run `hardhat test`

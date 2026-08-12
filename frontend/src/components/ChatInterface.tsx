@@ -83,8 +83,12 @@ export default function ChatInterface({
           </div>
 
           <div className="desktop-pills items-center gap-2 text-xs">
-            <span className={`pill ${isWalletConnected ? 'live' : ''}`}>{isWalletConnected ? 'Wallet Ready' : 'Wallet Offline'}</span>
-            <span className={`pill ${hasEscrow ? 'live' : ''}`}>{hasEscrow ? 'Escrow Funded' : 'No Escrow'}</span>
+            <span className={`pill ${isWalletConnected ? 'live' : ''}`}>
+              {isWalletConnected ? 'Wallet Ready' : 'Wallet Offline'}
+            </span>
+            <span className={`pill ${hasEscrow ? 'live' : ''}`}>
+              {hasEscrow ? 'Escrow Funded' : 'No Escrow'}
+            </span>
             <span className="pill">{isGenerating ? `${currentTokens} tokens` : 'Idle'}</span>
           </div>
         </div>
@@ -101,7 +105,8 @@ export default function ChatInterface({
 
               <h2 className="chat-empty-title">Ask. Route. Settle.</h2>
               <p className="chat-empty-copy">
-                Send prompts to active workers and track tokenized cost signals live while your escrow-backed session stays secure.
+                Send prompts to active workers and track tokenized cost signals live while your
+                escrow-backed session stays secure.
               </p>
 
               <div className="chat-starters">
@@ -177,7 +182,12 @@ export default function ChatInterface({
                 className="chat-textarea"
               />
 
-              <button type="submit" disabled={isSendDisabled} className="chat-send" aria-label="Send message">
+              <button
+                type="submit"
+                disabled={isSendDisabled}
+                className="chat-send"
+                aria-label="Send message"
+              >
                 <ArrowUp size={16} />
               </button>
             </div>

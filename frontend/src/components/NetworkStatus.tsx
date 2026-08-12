@@ -37,7 +37,14 @@ interface Props {
   isConnected: boolean;
 }
 
-export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onConnect, walletAddress, isConnected }: Props) {
+export default function NetworkStatus({
+  relayUrl,
+  escrowBalance,
+  onDeposit,
+  onConnect,
+  walletAddress,
+  isConnected,
+}: Props) {
   const [relayOnline, setRelayOnline] = useState(false);
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [sessions, setSessions] = useState(0);
@@ -141,11 +148,15 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
 
           <div className="row-between mb-3">
             <span className="kv-label">Status</span>
-            <span className={`pill ${isConnected ? 'live' : ''}`}>{isConnected ? 'Connected' : 'Disconnected'}</span>
+            <span className={`pill ${isConnected ? 'live' : ''}`}>
+              {isConnected ? 'Connected' : 'Disconnected'}
+            </span>
           </div>
 
           {!isConnected ? (
-            <button onClick={onConnect} className="btn-primary">Connect MetaMask</button>
+            <button onClick={onConnect} className="btn-primary">
+              Connect MetaMask
+            </button>
           ) : (
             <div className="space-y-2">
               <div className="panel-soft">
@@ -158,7 +169,9 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
                 <span className="text-[16px] font-semibold">{escrowBalance} POL</span>
               </div>
 
-              <button onClick={onDeposit} className="btn-secondary">Deposit 0.01 POL</button>
+              <button onClick={onDeposit} className="btn-secondary">
+                Deposit 0.01 POL
+              </button>
             </div>
           )}
         </section>
@@ -172,7 +185,9 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
           <div className="kv-grid">
             <div className="panel-soft kv-row">
               <span className="kv-label">Status</span>
-              <span className={relayOnline ? 'text-[#b7e8cf]' : 'text-[#f0b4b4]'}>{relayOnline ? 'Online' : 'Offline'}</span>
+              <span className={relayOnline ? 'text-[#b7e8cf]' : 'text-[#f0b4b4]'}>
+                {relayOnline ? 'Online' : 'Offline'}
+              </span>
             </div>
             <div className="panel-soft kv-row">
               <span className="kv-label">Active Sessions</span>
@@ -197,22 +212,48 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
 
         <div className="space-y-2">
           {workers.length === 0 ? (
-            <div className="panel-muted text-[12px] text-[#9bb0ca]">No workers are currently registered with the relay.</div>
+            <div className="panel-muted text-[12px] text-[#9bb0ca]">
+              No workers are currently registered with the relay.
+            </div>
           ) : (
             workers.map((w) => (
               <article key={w.address} className="panel-soft">
                 <div className="row-between mb-2">
-                  <span className="font-mono text-[12px]">{w.address.slice(0, 8)}...{w.address.slice(-6)}</span>
+                  <span className="font-mono text-[12px]">
+                    {w.address.slice(0, 8)}...{w.address.slice(-6)}
+                  </span>
                   <span className="pill live">{w.activeSessions} active</span>
                 </div>
 
                 <div className="grid gap-1 text-[12px] sm:grid-cols-2">
-                  <div className="kv-row"><span className="kv-label">Model</span><span className="truncate ml-2" title={w.model}>{w.model}</span></div>
-                  <div className="kv-row"><span className="kv-label">Price</span><span>{w.pricePerToken} gwei/token</span></div>
-                  <div className="kv-row"><span className="kv-label">Completed</span><span>{w.completedSessions}</span></div>
-                  <div className="kv-row"><span className="kv-label">Rejected / Failed</span><span>{w.rejectedSessions} / {w.failedSessions}</span></div>
-                  <div className="kv-row"><span className="kv-label">Proofs</span><span>{w.trackedPaymentProofs}</span></div>
-                  <div className="kv-row"><span className="kv-label">Earned</span><span>{formatPolFromWei(w.totalEarnedWei)} POL</span></div>
+                  <div className="kv-row">
+                    <span className="kv-label">Model</span>
+                    <span className="truncate ml-2" title={w.model}>
+                      {w.model}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Price</span>
+                    <span>{w.pricePerToken} gwei/token</span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Completed</span>
+                    <span>{w.completedSessions}</span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Rejected / Failed</span>
+                    <span>
+                      {w.rejectedSessions} / {w.failedSessions}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Proofs</span>
+                    <span>{w.trackedPaymentProofs}</span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Earned</span>
+                    <span>{formatPolFromWei(w.totalEarnedWei)} POL</span>
+                  </div>
                 </div>
 
                 <div className="mt-2 text-[11px] text-[#9bb0ca]">Last: {w.lastEvent}</div>
@@ -220,7 +261,10 @@ export default function NetworkStatus({ relayUrl, escrowBalance, onDeposit, onCo
                 <div className="mt-1 text-[10px] text-[#90a5c1]">
                   {w.recentSessions.length === 0
                     ? 'No recent sessions.'
-                    : w.recentSessions.slice(0, 2).map((s) => `${s.state} · ${s.session_id.slice(0, 10)}…`).join(' | ')}
+                    : w.recentSessions
+                        .slice(0, 2)
+                        .map((s) => `${s.state} · ${s.session_id.slice(0, 10)}…`)
+                        .join(' | ')}
                 </div>
               </article>
             ))

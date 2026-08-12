@@ -11,9 +11,5 @@
     "outDir": "./dist",
     "declaration": true
   },
-  "include": [
-    "./test",
-    "./scripts",
-    "./hardhat.config.ts"
-  ]
+  "include": ["./test", "./scripts", "./hardhat.config.ts"]
 }

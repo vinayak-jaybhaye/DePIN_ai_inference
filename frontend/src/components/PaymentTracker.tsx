@@ -39,13 +39,24 @@ export default function PaymentTracker({
           <div className="space-y-2">
             <div className="panel-soft">
               <p className="kv-label">Session ID</p>
-              <p className="mt-1 max-h-16 overflow-y-auto break-all font-mono text-[11px]">{sessionId}</p>
+              <p className="mt-1 max-h-16 overflow-y-auto break-all font-mono text-[11px]">
+                {sessionId}
+              </p>
             </div>
 
             <div className="grid gap-2 sm:grid-cols-3">
-              <div className="panel-soft kv-row"><span className="kv-label">Tokens</span><span className="font-semibold">{tokensGenerated}</span></div>
-              <div className="panel-soft kv-row"><span className="kv-label">Cost</span><span className="font-semibold">{sessionCostEth} POL</span></div>
-              <div className="panel-soft kv-row"><span className="kv-label">Proofs</span><span className="font-semibold">{proofsCount}</span></div>
+              <div className="panel-soft kv-row">
+                <span className="kv-label">Tokens</span>
+                <span className="font-semibold">{tokensGenerated}</span>
+              </div>
+              <div className="panel-soft kv-row">
+                <span className="kv-label">Cost</span>
+                <span className="font-semibold">{sessionCostEth} POL</span>
+              </div>
+              <div className="panel-soft kv-row">
+                <span className="kv-label">Proofs</span>
+                <span className="font-semibold">{proofsCount}</span>
+              </div>
             </div>
           </div>
         )}
@@ -65,14 +76,16 @@ export default function PaymentTracker({
 
         {hasSession && !canSettle && !txHash && (
           <div className="panel-muted text-[12px] text-[#9bb0ca]">
-            Worker auto-settlement is enabled for this run. Client escrow remains the funding source.
+            Worker auto-settlement is enabled for this run. Client escrow remains the funding
+            source.
           </div>
         )}
 
         {canSettle && (
           <div className="panel-soft">
             <p className="text-[12px] text-[#d8e6f9]">
-              Session complete. Settle the final amount of <span className="font-semibold">{sessionCostEth} POL</span> on-chain.
+              Session complete. Settle the final amount of{' '}
+              <span className="font-semibold">{sessionCostEth} POL</span> on-chain.
             </p>
 
             <button onClick={onSettle} disabled={isSettling} className="btn-primary mt-3">

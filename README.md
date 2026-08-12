@@ -15,11 +15,11 @@ The system is split into five parts:
 ## Architecture
 
 ```text
-┌─────────────┐     ┌──────────────┐     ┌──────────────┐     ┌─────────┐
-│  Frontend   │────▶│   Relay      │────▶│   Worker     │────▶│ Ollama  │
-│  (React)    │◀────│  (FastAPI)   │◀────│  (Python)    │◀────│  LLM    │
-└─────────────┘     └──────────────┘     └──────────────┘     └─────────┘
-       │                                        │
+┌─────────────┐      ┌──────────────┐       ┌──────────────┐      ┌─────────┐
+│  Frontend   │────▶│   Relay      │────▶ │   Worker     │────▶│ Ollama  │
+│  (React)    │◀────│  (FastAPI)   │◀──── │  (Python)    │◀────│  LLM    │
+└─────────────┘      └──────────────┘       └──────────────┘      └─────────┘
+       │                                          │
        └──────────────▶  Hardhat / EVM  ◀───────┘
                     Escrow + worker registry
 ```
@@ -39,22 +39,10 @@ Flow: user prompt → X25519/AES-GCM encryption → relay forwards ciphertext �
 git clone https://github.com/<your-org>/DePIN_ai_inference.git
 cd DePIN_ai_inference
 
-# Install JavaScript dependencies
-cd contracts && npm install
-cd ../sdk && npm install
-cd ../frontend && npm install
-
-# Set up Python environments
-cd ../relay
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-
-cd ../worker
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+# Install all dependencies (JS Workspaces + Python uv)
+make install
 
 # Configure env files
-cd ..
 cp .env.example .env
 cp worker/.env.example worker/.env
 cp relay/.env.example relay/.env
@@ -64,7 +52,7 @@ cp frontend/.env.example frontend/.env
 ollama pull qwen2.5:3b
 
 # Run the full demo
-./scripts/start-demo.sh
+make demo
 ```
 
 Open http://localhost:5173 after the launcher finishes.
@@ -84,30 +72,29 @@ The demo launcher can generate local `.env` files for you, but the examples are 
 
 ```bash
 # Terminal 1: local chain
-cd contracts && npx hardhat node
+npm run dev:hardhat -w contracts # Or cd contracts && npx hardhat node
 
 # Terminal 2: deploy contracts
 cd contracts && npx hardhat run scripts/deploy.ts --network localhost
 
 # Terminal 3: relay
-cd relay && ./.venv/bin/python relay.py
+uv run relay/relay.py
 
 # Terminal 4: worker
-cd worker && ./.venv/bin/python worker.py
+uv run worker/worker.py
 
 # Terminal 5: frontend
-cd frontend && npm run dev
+npm run dev -w frontend
 ```
 
 ## Useful Commands
 
 ```bash
-cd contracts && npm test        # Solidity tests
-cd contracts && npm run lint    # Prettier check
-cd frontend && npm run lint     # ESLint + Prettier
-cd frontend && npm run build    # Production build
-cd sdk && npm run build         # TypeScript SDK build
-ruff check relay/ worker/       # Python linting
+make help       # List all available commands
+make test       # Run Solidity tests
+make lint       # Run JS and Python linters
+make format     # Run Prettier and Black
+make demo       # Start the demo launcher
 ```
 
 ## Project Structure

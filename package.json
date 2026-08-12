@@ -1,0 +1,18 @@
+{
+  "name": "depin-ai-inference",
+  "private": true,
+  "workspaces": [
+    "contracts",
+    "frontend",
+    "sdk"
+  ],
+  "scripts": {
+    "lint": "npm run lint -w frontend && npm run lint -w contracts",
+    "format": "npm run format -w frontend && npm run format -w contracts",
+    "test": "npm test -w contracts",
+    "build": "npm run build -w frontend && npm run build -w sdk"
+  },
+  "devDependencies": {
+    "prettier": "^3.2.0"
+  }
+}

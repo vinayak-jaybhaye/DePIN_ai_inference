@@ -9,7 +9,8 @@
   "scripts": {
     "test": "hardhat test",
     "compile": "hardhat compile",
-    "lint": "npx prettier --check ."
+    "lint": "npx prettier --check .",
+    "format": "npx prettier --write ."
   },
   "keywords": [],
   "author": "",

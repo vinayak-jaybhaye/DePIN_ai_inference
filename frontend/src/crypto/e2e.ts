@@ -1,5 +1,5 @@
-const X25519_ALGO = { name: "X25519" } as AlgorithmIdentifier;
-const HKDF_SALT = new TextEncoder().encode("depin-v1");
+const X25519_ALGO = { name: 'X25519' } as AlgorithmIdentifier;
+const HKDF_SALT = new TextEncoder().encode('depin-v1');
 
 export interface SessionCryptoContext {
   privateKey: CryptoKey;
@@ -8,27 +8,24 @@ export interface SessionCryptoContext {
 
 function ensureWebCrypto(): void {
   if (!globalThis.crypto?.subtle) {
-    throw new Error("Web Crypto API unavailable in this browser");
+    throw new Error('Web Crypto API unavailable in this browser');
   }
 }
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength
-  ) as ArrayBuffer;
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 function hexToBytes(hex: string): Uint8Array {
   const normalized = hex.trim().toLowerCase();
   if (!/^[0-9a-f]+$/.test(normalized) || normalized.length % 2 !== 0) {
-    throw new Error("Invalid hex value");
+    throw new Error('Invalid hex value');
   }
   const out = new Uint8Array(normalized.length / 2);
   for (let i = 0; i < out.length; i += 1) {
@@ -40,46 +37,37 @@ function hexToBytes(hex: string): Uint8Array {
 async function importX25519PublicKey(pubHex: string): Promise<CryptoKey> {
   const raw = hexToBytes(pubHex);
   if (raw.length !== 32) {
-    throw new Error("X25519 public key must be 32 bytes");
+    throw new Error('X25519 public key must be 32 bytes');
   }
-  return crypto.subtle.importKey(
-    "raw",
-    toArrayBuffer(raw),
-    X25519_ALGO,
-    false,
-    []
-  );
+  return crypto.subtle.importKey('raw', toArrayBuffer(raw), X25519_ALGO, false, []);
 }
 
-async function deriveAesKey(
-  privateKey: CryptoKey,
-  peerPublicKey: CryptoKey
-): Promise<CryptoKey> {
+async function deriveAesKey(privateKey: CryptoKey, peerPublicKey: CryptoKey): Promise<CryptoKey> {
   const sharedBits = await crypto.subtle.deriveBits(
-    { name: "X25519", public: peerPublicKey } as unknown as AlgorithmIdentifier,
+    { name: 'X25519', public: peerPublicKey } as unknown as AlgorithmIdentifier,
     privateKey,
     256
   );
   const sharedSecret = new Uint8Array(sharedBits);
   const hkdfBase = await crypto.subtle.importKey(
-    "raw",
+    'raw',
     toArrayBuffer(sharedSecret),
-    "HKDF",
+    'HKDF',
     false,
-    ["deriveKey"]
+    ['deriveKey']
   );
 
   return crypto.subtle.deriveKey(
     {
-      name: "HKDF",
-      hash: "SHA-256",
+      name: 'HKDF',
+      hash: 'SHA-256',
       salt: HKDF_SALT,
       info: new Uint8Array(0),
     },
     hkdfBase,
-    { name: "AES-GCM", length: 256 },
+    { name: 'AES-GCM', length: 256 },
     false,
-    ["encrypt", "decrypt"]
+    ['encrypt', 'decrypt']
   );
 }
 
@@ -91,10 +79,8 @@ function randomIv(): Uint8Array {
 
 export async function createSessionCryptoContext(): Promise<SessionCryptoContext> {
   ensureWebCrypto();
-  const kp = (await crypto.subtle.generateKey(X25519_ALGO, true, [
-    "deriveBits",
-  ])) as CryptoKeyPair;
-  const publicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const kp = (await crypto.subtle.generateKey(X25519_ALGO, true, ['deriveBits'])) as CryptoKeyPair;
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
 
   return {
     privateKey: kp.privateKey,
@@ -113,7 +99,7 @@ export async function encryptPromptForWorker(
   const iv = randomIv();
 
   const encrypted = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: toArrayBuffer(iv) },
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
     aesKey,
     new TextEncoder().encode(plaintext)
   );
@@ -126,9 +112,9 @@ export async function decryptWorkerMessage(
   session: SessionCryptoContext
 ): Promise<string> {
   ensureWebCrypto();
-  const parts = encryptedStr.split(":");
+  const parts = encryptedStr.split(':');
   if (parts.length !== 3) {
-    throw new Error("Invalid encrypted payload format");
+    throw new Error('Invalid encrypted payload format');
   }
 
   const [senderPubHex, ivHex, ciphertextHex] = parts;
@@ -138,7 +124,7 @@ export async function decryptWorkerMessage(
   const aesKey = await deriveAesKey(session.privateKey, senderPub);
 
   const decrypted = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: toArrayBuffer(iv) },
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
     aesKey,
     toArrayBuffer(ciphertext)
   );

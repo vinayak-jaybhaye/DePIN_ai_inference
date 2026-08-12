@@ -19,14 +19,38 @@ interface NavItem {
   hint: string;
 }
 
-export default function AppShell({ activePage, onNavigate, isConnected, escrowBalance, children }: AppShellProps) {
+export default function AppShell({
+  activePage,
+  onNavigate,
+  isConnected,
+  escrowBalance,
+  children,
+}: AppShellProps) {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  const navItems: NavItem[] = useMemo(() => ([
-    { id: 'chat', label: 'Inference Chat', icon: <MessageSquareText size={16} />, hint: 'Talk to workers' },
-    { id: 'network', label: 'Network Pulse', icon: <Activity size={16} />, hint: 'Relay + worker health' },
-    { id: 'payment', label: 'Settlement', icon: <WalletCards size={16} />, hint: 'Proofs and receipts' },
-  ]), []);
+  const navItems: NavItem[] = useMemo(
+    () => [
+      {
+        id: 'chat',
+        label: 'Inference Chat',
+        icon: <MessageSquareText size={16} />,
+        hint: 'Talk to workers',
+      },
+      {
+        id: 'network',
+        label: 'Network Pulse',
+        icon: <Activity size={16} />,
+        hint: 'Relay + worker health',
+      },
+      {
+        id: 'payment',
+        label: 'Settlement',
+        icon: <WalletCards size={16} />,
+        hint: 'Proofs and receipts',
+      },
+    ],
+    []
+  );
 
   const handleNavigate = (page: AppPage) => {
     onNavigate(page);

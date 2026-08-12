@@ -26,16 +26,13 @@ echo "════════════════════════�
 echo "  DePIN AI Inference Network — Demo"
 echo "═══════════════════════════════════════════════════════════"
 
-# 0. Setup Python venv 
+# 0. Ensure environment is ready
 if [ ! -d "$VENV_DIR" ]; then
-  echo "[0] Creating Python virtual environment…"
-  python3 -m venv "$VENV_DIR"
-  source "$VENV_DIR/bin/activate"
-  pip install -q fastapi uvicorn websockets python-dotenv web3 eth-account httpx cryptography
-else
-  source "$VENV_DIR/bin/activate"
+  echo "[0] Error: Python virtual environment not found."
+  echo "    Please run 'make install' first."
+  exit 1
 fi
-PYTHON="$VENV_DIR/bin/python3"
+PYTHON="$VENV_DIR/bin/python"
 
 # 1. Check Ollama 
 echo ""

@@ -10,24 +10,24 @@ Startup:
   3. Listen for encrypted inference requests
   4. Stream tokens back through relay tunnel
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 import os
 import time
-import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import uvicorn
 import websockets
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
     X25519PublicKey,
 )
-from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from dotenv import load_dotenv
@@ -58,7 +58,7 @@ RELAY_FEE_ADDRESS = os.getenv(
 
 
 def _ts() -> str:
-    return datetime.now(timezone.utc).strftime("%H:%M:%S")
+    return datetime.now(UTC).strftime("%H:%M:%S")
 
 
 # Key Management
@@ -248,9 +248,7 @@ def check_user_escrow(user_address: str) -> int:
             address=Web3.to_checksum_address(ESCROW_CONTRACT),
             abi=ESCROW_ABI_FRAGMENT,
         )
-        balance = contract.functions.getEscrow(
-            Web3.to_checksum_address(user_address)
-        ).call()
+        balance = contract.functions.getEscrow(Web3.to_checksum_address(user_address)).call()
         print(f"[WORKER] [{_ts()}] Escrow balance for {user_address[:10]}…: {balance} wei")
         return balance
     except Exception as e:
@@ -320,7 +318,9 @@ async def check_ollama() -> bool:
                 return True
     except Exception:
         pass
-    print(f"[WORKER] [{_ts()}] ⚠ Ollama not reachable at {OLLAMA_URL}. Inference will fail until started.")
+    print(
+        f"[WORKER] [{_ts()}] ⚠ Ollama not reachable at {OLLAMA_URL}. Inference will fail until started."
+    )
     return False
 
 
@@ -378,7 +378,7 @@ def record_session_event(
     global last_event
     sid = session_id if session_id.startswith("0x") else f"0x{session_id}"
     event = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "session_id": sid,
         "state": state,
         "user_address": user_address,
@@ -419,12 +419,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_amount_format",
             note="Payment proof amount is not a valid integer",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_amount_format",
-            "message": "Payment proof amount format invalid",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_amount_format",
+                    "message": "Payment proof amount format invalid",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if not user_address or not signature:
@@ -437,12 +441,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="missing_proof_fields",
             note="Missing user address or signature",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "missing_proof_fields",
-            "message": "Payment proof missing required fields",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "missing_proof_fields",
+                    "message": "Payment proof missing required fields",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     try:
@@ -457,12 +465,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_relay_address",
             note=f"Invalid relay address in proof: {relay_address}",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_relay_address",
-            "message": "Payment proof relay address invalid",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_relay_address",
+                    "message": "Payment proof relay address invalid",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if relay_address.lower() != RELAY_FEE_ADDRESS.lower():
@@ -475,12 +487,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="relay_mismatch",
             note=f"Proof relay {relay_address} does not match configured relay {RELAY_FEE_ADDRESS}",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "relay_mismatch",
-            "message": "Payment proof relay address mismatch",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "relay_mismatch",
+                    "message": "Payment proof relay address mismatch",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if not isinstance(user_pubkey, str) or not user_pubkey:
@@ -493,12 +509,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="missing_user_pubkey",
             note="Missing user session public key",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "missing_user_pubkey",
-            "message": "Missing user session public key",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "missing_user_pubkey",
+                    "message": "Missing user session public key",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
     try:
         user_pub_bytes = bytes.fromhex(user_pubkey)
@@ -514,12 +534,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_user_pubkey",
             note="User session public key is not valid hex",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_user_pubkey",
-            "message": "User session public key invalid",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_user_pubkey",
+                    "message": "User session public key invalid",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if proof_sid != session_id:
@@ -532,12 +556,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="session_mismatch",
             note="Proof session_id mismatch",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "session_mismatch",
-            "message": "Payment proof session mismatch",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "session_mismatch",
+                    "message": "Payment proof session mismatch",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if not is_valid_session_id(session_id):
@@ -550,12 +578,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_session_id",
             note="Invalid session id format",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_session_id",
-            "message": "Invalid session id format",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_session_id",
+                    "message": "Invalid session id format",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     if is_session_already_settled(session_id):
@@ -568,12 +600,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="already_settled",
             note="Session already settled on-chain",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "already_settled",
-            "message": "Session already settled",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "already_settled",
+                    "message": "Session already settled",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     record_session_event(
@@ -594,12 +630,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="overloaded",
             note="Worker at capacity",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "overloaded",
-            "message": "Worker at capacity",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "overloaded",
+                    "message": "Worker at capacity",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     # Verify payment signature
@@ -621,12 +661,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_signature",
             note="Payment proof signature invalid",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_signature",
-            "message": "Payment proof signature invalid",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_signature",
+                    "message": "Payment proof signature invalid",
+                    "session_id": session_id,
+                }
+            )
+        )
         print(f"[WORKER] [{_ts()}] ✗ Invalid signature for session {sid_short}…")
         return
 
@@ -642,13 +686,19 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="insufficient_escrow",
             note=f"Escrow too low: {escrow_bal}",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "insufficient_escrow",
-            "message": f"Insufficient escrow. Need at least {MIN_ESCROW_WEI} wei ({MIN_ESCROW_WEI // 10**9} gwei). You have {escrow_bal} wei.",
-            "session_id": session_id,
-        }))
-        print(f"[WORKER] [{_ts()}] Rejected session {sid_short}… — escrow too low ({escrow_bal} < {MIN_ESCROW_WEI})")
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "insufficient_escrow",
+                    "message": f"Insufficient escrow. Need at least {MIN_ESCROW_WEI} wei ({MIN_ESCROW_WEI // 10**9} gwei). You have {escrow_bal} wei.",
+                    "session_id": session_id,
+                }
+            )
+        )
+        print(
+            f"[WORKER] [{_ts()}] Rejected session {sid_short}… — escrow too low ({escrow_bal} < {MIN_ESCROW_WEI})"
+        )
         return
 
     if escrow_bal < amount_wei:
@@ -661,12 +711,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="proof_exceeds_escrow",
             note=f"Proof amount {amount_wei} exceeds escrow {escrow_bal}",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "proof_exceeds_escrow",
-            "message": "Payment proof amount exceeds current escrow balance",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "proof_exceeds_escrow",
+                    "message": "Payment proof amount exceeds current escrow balance",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
     payment_proofs[session_id] = {
@@ -690,15 +744,19 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="invalid_encrypted_prompt",
             note=f"Prompt decryption failed: {e}",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "invalid_encrypted_prompt",
-            "message": "Prompt decryption failed",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "invalid_encrypted_prompt",
+                    "message": "Prompt decryption failed",
+                    "session_id": session_id,
+                }
+            )
+        )
         return
 
-    print(f"[WORKER] [{_ts()}] ▶ Session {sid_short}… prompt: \"{prompt[:50]}…\"")
+    print(f'[WORKER] [{_ts()}] ▶ Session {sid_short}… prompt: "{prompt[:50]}…"')
     active_sessions += 1
     record_session_event(
         session_id=session_id,
@@ -712,18 +770,26 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
         async for token, count in run_inference(prompt):
             total_tokens = count
             encrypted_token = encrypt_message_for_user(token, user_pubkey)
-            await ws.send(json.dumps({
-                "type": "token",
-                "content_enc": encrypted_token,
-                "token_count": count,
-                "session_id": session_id,
-            }))
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "token",
+                        "content_enc": encrypted_token,
+                        "token_count": count,
+                        "session_id": session_id,
+                    }
+                )
+            )
 
-        await ws.send(json.dumps({
-            "type": "done",
-            "total_tokens": total_tokens,
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "done",
+                    "total_tokens": total_tokens,
+                    "session_id": session_id,
+                }
+            )
+        )
 
         # Store latest payment proof (in case payment updates arrived)
         expected_amount = total_tokens * PRICE_PER_TOKEN_WEI
@@ -829,12 +895,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="no_model",
             note="Ollama not running or model unavailable",
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "no_model",
-            "message": "Ollama not running or model not available",
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "no_model",
+                    "message": "Ollama not running or model not available",
+                    "session_id": session_id,
+                }
+            )
+        )
         print(f"[WORKER] [{_ts()}] ✗ Ollama not reachable for session {sid_short}…")
     except Exception as e:
         total_failed_sessions += 1
@@ -846,12 +916,16 @@ async def handle_inference_request(ws, msg: dict, worker_address: str):
             error_code="inference_error",
             note=str(e),
         )
-        await ws.send(json.dumps({
-            "type": "error",
-            "code": "inference_error",
-            "message": str(e),
-            "session_id": session_id,
-        }))
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "error",
+                    "code": "inference_error",
+                    "message": str(e),
+                    "session_id": session_id,
+                }
+            )
+        )
         print(f"[WORKER] [{_ts()}] ✗ Inference error: {e}")
     finally:
         active_sessions -= 1
@@ -868,7 +942,9 @@ async def relay_loop(worker_address: str):
     while retry_count < max_retries:
         try:
             async with websockets.connect(url, ping_interval=30) as ws:
-                print(f"[WORKER] [{_ts()}] Connected to relay as {worker_address}. Ready for inference.")
+                print(
+                    f"[WORKER] [{_ts()}] Connected to relay as {worker_address}. Ready for inference."
+                )
                 retry_count = 0
 
                 while True:
@@ -880,9 +956,7 @@ async def relay_loop(worker_address: str):
 
                     msg_type = msg.get("type", "")
                     if msg_type == "inference_request":
-                        asyncio.create_task(
-                            handle_inference_request(ws, msg, worker_address)
-                        )
+                        asyncio.create_task(handle_inference_request(ws, msg, worker_address))
                     elif msg_type == "payment_update":
                         sid = msg.get("session_id", "")
                         if sid:
@@ -898,7 +972,9 @@ async def relay_loop(worker_address: str):
                                 continue
 
                             existing = payment_proofs[sid_norm]
-                            expected_user = existing.get("user_address", session_clients.get(sid_norm, ""))
+                            expected_user = existing.get(
+                                "user_address", session_clients.get(sid_norm, "")
+                            )
                             updated_user = updated_proof.get("user_address", "")
                             updated_relay = updated_proof.get("relay_address", RELAY_FEE_ADDRESS)
                             updated_amount = parse_amount_wei(updated_proof.get("amount_wei", 0))
@@ -997,7 +1073,9 @@ async def relay_loop(worker_address: str):
         except (websockets.ConnectionClosed, ConnectionRefusedError, OSError) as e:
             retry_count += 1
             wait = min(2**retry_count, 30)
-            print(f"[WORKER] [{_ts()}] Relay connection lost ({e}). Retry {retry_count}/{max_retries} in {wait}s…")
+            print(
+                f"[WORKER] [{_ts()}] Relay connection lost ({e}). Retry {retry_count}/{max_retries} in {wait}s…"
+            )
             await asyncio.sleep(wait)
 
     print(f"[WORKER] [{_ts()}] Max retries reached. Exiting.")

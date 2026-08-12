@@ -10,17 +10,18 @@ Endpoints:
   GET /status                                  — relay status JSON
   GET /workers                                 — list connected workers
 """
+
 from __future__ import annotations
 
 import asyncio
-import time
 import os
-from datetime import datetime, timezone
+import time
+from datetime import UTC, datetime
 
+import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
 
 load_dotenv()
 
@@ -37,15 +38,15 @@ app.add_middleware(
 )
 
 # State
-worker_tunnels: dict[str, WebSocket] = {}           # worker_address -> ws
-client_sessions: dict[str, WebSocket] = {}          # session_id -> client ws
-session_to_worker: dict[str, str] = {}              # session_id -> worker_address
-worker_client_map: dict[str, set[str]] = {}         # worker_address -> set of session_ids
+worker_tunnels: dict[str, WebSocket] = {}  # worker_address -> ws
+client_sessions: dict[str, WebSocket] = {}  # session_id -> client ws
+session_to_worker: dict[str, str] = {}  # session_id -> worker_address
+worker_client_map: dict[str, set[str]] = {}  # worker_address -> set of session_ids
 start_time = time.time()
 
 
 def _ts() -> str:
-    return datetime.now(timezone.utc).strftime("%H:%M:%S")
+    return datetime.now(UTC).strftime("%H:%M:%S")
 
 
 # Worker Registration
@@ -68,13 +69,14 @@ async def worker_register(ws: WebSocket, worker_address: str):
             # check if it's targeted to a specific client session
             try:
                 import json
+
                 msg = json.loads(data)
                 target_sid = msg.get("session_id")
                 if target_sid and target_sid in client_sessions:
                     await client_sessions[target_sid].send_text(data)
             except (json.JSONDecodeError, Exception):
                 pass
-    except (WebSocketDisconnect, asyncio.TimeoutError, Exception) as e:
+    except (TimeoutError, WebSocketDisconnect, Exception) as e:
         print(f"[RELAY] [{_ts()}] Worker {worker_address} disconnected: {type(e).__name__}")
     finally:
         worker_tunnels.pop(worker_address, None)
@@ -90,7 +92,9 @@ async def worker_register(ws: WebSocket, worker_address: str):
 async def client_connect(ws: WebSocket, worker_address: str, session_id: str):
     if worker_address not in worker_tunnels:
         await ws.accept()
-        await ws.send_text('{"type":"error","code":"worker_offline","message":"Worker not connected"}')
+        await ws.send_text(
+            '{"type":"error","code":"worker_offline","message":"Worker not connected"}'
+        )
         await ws.close(code=1008)
         return
 
@@ -106,8 +110,6 @@ async def client_connect(ws: WebSocket, worker_address: str, session_id: str):
     worker_client_map.setdefault(worker_address, set()).add(session_id)
     print(f"[RELAY] [{_ts()}] Client session {session_id[:8]}… → worker {worker_address[:10]}…")
 
-    worker_ws = worker_tunnels[worker_address]
-
     async def client_to_worker():
         """Forward client messages to worker."""
         try:
@@ -116,7 +118,9 @@ async def client_connect(ws: WebSocket, worker_address: str, session_id: str):
                 if worker_address in worker_tunnels:
                     await worker_tunnels[worker_address].send_text(data)
                 else:
-                    await ws.send_text('{"type":"error","code":"worker_offline","message":"Worker disconnected"}')
+                    await ws.send_text(
+                        '{"type":"error","code":"worker_offline","message":"Worker disconnected"}'
+                    )
                     break
         except WebSocketDisconnect:
             pass
